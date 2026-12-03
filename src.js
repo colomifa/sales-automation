@@ -8,7 +8,7 @@ const app = document.querySelector('#app');
 
 app.innerHTML = `
 <aside>
-  <div class="brand"><b>P</b><span>POSFIX<small>SALES AUTOMATION</small></span></div>
+  <div class="brand"><b>S</b><span>SATIŞ<small>FİRMA KEŞİF & CRM</small></span></div>
   <div class="label">SATIŞ YÖNETİMİ</div>
   <nav>
     <button data-page="dashboard">▦　Genel Bakış</button>
@@ -20,7 +20,7 @@ app.innerHTML = `
   <footer>●　<b>Güvenli iletişim</b><small>İzinsiz gönderim kapalı</small></footer>
 </aside>
 <main>
-  <header>Posfix　/　<span id="crumb">Firma Keşif</span><span id="db-status">● BAĞLANTI KONTROL EDİLİYOR　　PA</span></header>
+  <header>Satış　/　<span id="crumb">Firma Keşif</span><span id="db-status">● BAĞLANTI KONTROL EDİLİYOR　　PA</span></header>
   <section id="dashboard-page" class="page hidden">
     <div class="eyebrow">SATIŞ OPERASYONLARI</div><h1>Genel Bakış</h1>
     <p>Firma keşfi ve potansiyel müşteri yönetimi.</p>
