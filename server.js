@@ -226,7 +226,29 @@ app.get('/api/contacts', async (_req, res) => {
   } catch (error) { console.error(error); res.status(500).json({ error: 'Yetkili kişiler alınamadı.' }); }
 });
 
-app.get('/api/health', async (_req, res) => {
+
+app.get('/api/users', authGuard, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Bu işlem için yönetici yetkisi gerekir.' });
+  const { rows } = await pool.query('SELECT id, username, role, active, created_at FROM app_users ORDER BY created_at ASC');
+  res.json({ users: rows });
+});
+app.post('/api/users', authGuard, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Yeni ekip üyesi eklemek için yönetici yetkisi gerekir.' });
+  const username = String(req.body?.username || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) return res.status(400).json({ error: 'Kullanıcı adı 3–32 karakter olmalı; harf, rakam, nokta, tire kullanın.' });
+  if (password.length < 12) return res.status(400).json({ error: 'Şifre en az 12 karakter olmalıdır.' });
+  try {
+    const passwordHash = await hashPassword(password);
+    const { rows } = await pool.query("INSERT INTO app_users (username, password_hash, role) VALUES ($1,$2,'member') RETURNING id, username, role, active, created_at", [username, passwordHash]);
+    res.status(201).json({ user: rows[0] });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'Bu kullanıcı adı zaten kullanılıyor.' });
+    console.error('Team user create failed:', error.message);
+    res.status(500).json({ error: 'Ekip üyesi oluşturulamadı.' });
+  }
+});
+\napp.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
     res.json({ ok: true, database: 'connected' });
