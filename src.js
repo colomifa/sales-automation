@@ -36,37 +36,19 @@ app.innerHTML = `
   <section id="discovery-page" class="page">
     <div class="eyebrow">POTANSİYEL MÜŞTERİ BULMA</div>
     <h1>Firma Keşif</h1>
-    <p>Sektör seçerek Türkiye'deki firmaları keşfet, Lusha kaydını kontrol et ve yetkililere ulaş.</p>
+    <p>Sektör ayrımı olmadan Türkiye'deki farklı alanlardan şirketleri açık kaynaklardan bul. Lusha kontrolü ayrı ve isteğe bağlıdır.</p>
     <article>
-      <h3>Firma keşif kriterleri</h3>
-      <p>Sektörü seç, firmaları Lusha şirket veritabanında ara. Sonuçlar bu ekranda saklanır.</p>
+      <h3>Karışık şirket keşfi</h3>
+      <p>Şirketler Lusha kullanılmadan açık şirket kayıtlarından bulunur ve listeye eklenir.</p>
       <form id="job-form" class="stack">
-        <label>Sektör
-          <select name="sector" required>
-            <option value="">Sektör seçin</option>
-            <option value="E-commerce">E-ticaret</option>
-            <option value="Retail">Perakende</option>
-            <option value="Wholesale">Toptan ticaret</option>
-            <option value="Manufacturing">Üretim / Sanayi</option>
-            <option value="Software">Yazılım / Teknoloji</option>
-            <option value="Financial Services">Finansal hizmetler</option>
-            <option value="Logistics">Lojistik / Taşımacılık</option>
-            <option value="Food and Beverage">Gıda</option>
-            <option value="Construction">İnşaat</option>
-            <option value="Healthcare">Sağlık</option>
-            <option value="Education">Eğitim</option>
-            <option value="Professional Services">Profesyonel hizmetler</option>
-          </select>
-        </label>
-        <label>Ülke<input name="country" value="Turkey" required maxlength="80"></label>
         <label>Getirilecek firma sayısı<select name="limit"><option value="25">25 firma</option><option value="50" selected>50 firma</option><option value="100">100 firma</option></select></label>
-        <button type="submit" class="primary" id="discover-button">Kaydet ve firmaları getir</button>
+        <button type="submit" class="primary" id="discover-button">Karışık şirketleri bul ve ekle</button>
         <div id="job-message" class="form-message"></div>
       </form>
     </article>
     <article class="tablecard">
       <div class="table-heading"><div><h3>Bulunan firmalar</h3><p>Her firmanın Lusha şirket kaydı ve yetkili arama durumu burada görünür.</p></div><button id="refresh-discovered" class="secondary">Yenile</button></div>
-      <div class="table-wrap"><table><thead><tr><th>FİRMA</th><th>SEKTÖR</th><th>ÇALIŞAN</th><th>ÜLKE / ŞEHİR</th><th>LUSHA KAYDI</th><th>İŞLEM</th></tr></thead><tbody id="discovered-rows"><tr><td colspan="6">Henüz firma aranmadı.</td></tr></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>FİRMA</th><th>SEKTÖR</th><th>ÇALIŞAN</th><th>ÜLKE / ŞEHİR</th><th>LUSHA DURUMU</th><th>İŞLEM</th></tr></thead><tbody id="discovered-rows"><tr><td colspan="6">Henüz firma aranmadı.</td></tr></tbody></table></div>
     </article>
     <article class="tablecard">
       <h3>Keşif planları</h3><div id="jobs-list" class="job-list">Yükleniyor...</div>
@@ -189,9 +171,14 @@ async function loadDiscovered() {
     <td>${esc(x.industry||x.search_sector||'—')}</td>
     <td>${esc(x.employee_count??'—')}</td>
     <td>${esc([x.city,x.country].filter(Boolean).join(', ')||'—')}</td>
-    <td><span class="status-pill">${x.lusha_id?'Var':'Kontrol edilemedi'}</span></td>
-    <td><button class="tiny approve" data-lusha-domain="${esc(x.domain||'')}">${x.domain?'Yetkilileri sorgula':'Alan adı yok'}</button></td>
+    <td><span class="status-pill">${x.lusha_status==='found'?'Var':x.lusha_status==='not_found'?'Yok':x.lusha_status==='not_checkable'?'Kontrol edilemedi':'Bekliyor'}</span></td>
+    <td><button class="tiny approve" data-lusha-check="${x.id}">Lusha'da kontrol et</button> <button class="tiny" data-lusha-domain="${esc(x.domain||'')}">${x.domain?'Yetkilileri sorgula':'Alan adı yok'}</button></td>
   </tr>`).join(''):'<tr><td colspan="6">Bu aramada firma bulunamadı.</td></tr>';
+  document.querySelectorAll('[data-lusha-check]').forEach(b=>b.addEventListener('click',async()=>{
+    b.disabled=true; const old=b.textContent; b.textContent='Kontrol ediliyor...';
+    try { const result=await api('/api/discovery/companies/'+b.dataset.lushaCheck+'/lusha-check',{method:'POST',body:'{}'}); showMessage('job-message',result.status==='found'?'Şirket Lusha’da bulundu. Kullanılan kredi: '+result.credits:'Lusha kontrolü tamamlandı. Sonuç: '+(result.status==='not_found'?'Bulunamadı':'Kontrol edilemedi')); await loadDiscovered(); }
+    catch(err){showMessage('job-message',err.message,true);b.disabled=false;b.textContent=old;}
+  }));
   document.querySelectorAll('[data-lusha-domain]').forEach(b=>b.addEventListener('click',()=>{
     if(!b.dataset.lushaDomain) return;
     setPage('contacts');
@@ -202,15 +189,15 @@ async function loadDiscovered() {
 document.getElementById('job-form').addEventListener('submit',async e=>{
   e.preventDefault();
   const form=new FormData(e.currentTarget);
-  const body={sector:form.get('sector'),country:form.get('country'),limit:Number(form.get('limit'))};
-  const button=document.getElementById('discover-button'); button.disabled=true; button.textContent='Firmalar aranıyor...';
-  showMessage('job-message','Lusha şirket veritabanında sektör taraması yapılıyor...');
+  const body={limit:Number(form.get('limit'))};
+  const button=document.getElementById('discover-button'); button.disabled=true; button.textContent='Şirketler bulunuyor...';
+  showMessage('job-message','Açık şirket kayıtları taranıyor. Bu aşamada Lusha kullanılmaz.');
   try {
     const data=await api('/api/discovery/search',{method:'POST',body:JSON.stringify(body)});
-    showMessage('job-message',data.count+' firma bulundu ve listeye kaydedildi. Lusha arama kredisi: '+(data.billing?.creditsCharged??'yanıtta belirtilmedi'));
+    showMessage('job-message',data.count+' yeni şirket eklendi. Kaynak: '+data.source+'. Lusha kredisi kullanılmadı.');
     await loadDiscovered(); await loadJobs();
   } catch(err) { showMessage('job-message',err.message,true); }
-  finally { button.disabled=false; button.textContent='Kaydet ve firmaları getir'; }
+  finally { button.disabled=false; button.textContent='Karışık şirketleri bul ve ekle'; }
 });
 document.getElementById('refresh-discovered').addEventListener('click',()=>loadDiscovered().catch(e=>showMessage('job-message',e.message,true)));
 document.getElementById('candidate-form').addEventListener('submit',async e=>{
