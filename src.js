@@ -84,7 +84,9 @@ app.innerHTML = `
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function safeUrl(value) {\n  try { const url = new URL(String(value)); return ['http:', 'https:'].includes(url.protocol) ? url.href : ''; } catch { return ''; }\n}\nfunction showMessage(id, text, isError=false) {
+function safeUrl(value) {
+  try { const url = new URL(String(value)); return ['http:', 'https:'].includes(url.protocol) ? url.href : ''; } catch { return ''; }
+}\nfunction showMessage(id, text, isError=false) {
   const el=document.getElementById(id); el.textContent=text; el.className='form-message '+(isError?'error':'success');
 }
 function setPage(page) {
