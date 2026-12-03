@@ -248,7 +248,8 @@ app.post('/api/users', authGuard, async (req, res) => {
     res.status(500).json({ error: 'Ekip üyesi oluşturulamadı.' });
   }
 });
-\napp.get('/api/health', async (_req, res) => {
+
+app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
     res.json({ ok: true, database: 'connected' });
