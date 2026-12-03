@@ -14,10 +14,10 @@ app.innerHTML = `
     <button data-page="dashboard">▦　Genel Bakış</button>
     <button data-page="discovery" class="active">⌕　Firma Keşif</button>
     <button data-page="companies">▤　Firma Havuzu</button>
-    <button data-page="contacts" disabled>♙　Yetkili Kişiler</button>
+    <button data-page="contacts">♙　Yetkili Kişiler</button>
     <button data-page="approvals" disabled>☑　Onay Kuyruğu</button>
   </nav>
-  <footer>●　<b>Güvenli iletişim</b><small>İzinsiz gönderim kapalı</small></footer>
+  <footer>●　<b>Güvenli CRM</b><small><button id="logout-button" class="logout-link">Oturumu kapat</button></small></footer>
 </aside>
 <main>
   <header>Satış　/　<span id="crumb">Firma Keşif</span><span id="db-status">● BAĞLANTI KONTROL EDİLİYOR　　PA</span></header>
@@ -79,6 +79,26 @@ app.innerHTML = `
       <div class="table-wrap"><table><thead><tr><th>FİRMA</th><th>SEGMENT</th><th>ÖDEME TESPİTİ</th><th>PUAN</th><th>DURUM</th></tr></thead><tbody id="company-rows"></tbody></table></div>
     </article>
   </section>
+
+  <section id="contacts-page" class="page hidden">
+    <div class="eyebrow">LUSHA · B2B PROSPECTING</div><h1>Yetkili Kişiler</h1>
+    <p>Firma alan adına göre karar vericileri ara. İletişim bilgileri yalnızca sen seçip açtığında kredi kullanılarak alınır.</p>
+    <div class="notice warning" id="lusha-notice">Lusha bağlantısı kontrol ediliyor...</div>
+    <article><h3>Lusha kişi araması</h3><p>Arama ön izlemelerini incele; e-posta bilgisini açmadan önce seçim yap.</p>
+      <form id="lusha-search-form" class="stack">
+        <label>Firma alan adı<input name="domain" required placeholder="ornekfirma.com"></label>
+        <label>Görev unvanları<input name="titles" placeholder="CFO, Finans Müdürü, Muhasebe Müdürü, Ödeme Müdürü"></label>
+        <button type="submit" class="primary">Lusha'da ara</button><div id="lusha-search-message" class="form-message"></div>
+      </form>
+    </article>
+    <article class="tablecard"><div class="table-heading"><div><h3>Arama ön izleme sonuçları</h3><p>Seçilen kişilerin iş e-postasını açma işlemi Lusha kredisi tüketebilir.</p></div><button id="reveal-selected" class="primary" disabled>Seçilenlerin e-postasını aç</button></div>
+      <div id="lusha-billing" class="muted"></div>
+      <div class="table-wrap"><table><thead><tr><th></th><th>KİŞİ</th><th>ÜNVAN</th><th>FİRMA</th><th>MEVCUT VERİ / KREDİ</th></tr></thead><tbody id="lusha-rows"><tr><td colspan="5">Henüz arama yapılmadı.</td></tr></tbody></table></div>
+    </article>
+    <article class="tablecard"><h3>CRM'e kaydedilen kişiler</h3><p>İletişim bilgisi açılmış ve CRM'e kaydedilmiş kişiler.</p>
+      <div class="table-wrap"><table><thead><tr><th>KİŞİ</th><th>ÜNVAN</th><th>FİRMA</th><th>E-POSTA</th><th>TELEFON</th></tr></thead><tbody id="saved-contact-rows"><tr><td colspan="5">Yükleniyor...</td></tr></tbody></table></div>
+    </article>
+  </section>
 </main>`;
 
 function esc(value) {
@@ -95,11 +115,11 @@ function setPage(page) {
   document.querySelectorAll('.page').forEach(el=>el.classList.add('hidden'));
   document.getElementById(page+'-page')?.classList.remove('hidden');
   document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
-  document.getElementById('crumb').textContent=page==='discovery'?'Firma Keşif':page==='companies'?'Firma Havuzu':'Genel Bakış';
-  if(page==='companies') loadCompanies();
+  document.getElementById('crumb').textContent=page==='discovery'?'Firma Keşif':page==='companies'?'Firma Havuzu':page==='contacts'?'Yetkili Kişiler':'Genel Bakış';
+  if(page==='companies') loadCompanies();\n  if(page==='contacts') { checkLusha(); loadSavedContacts(); }
   if(page==='dashboard') loadDashboard();
 }
-document.querySelectorAll('nav button[data-page]').forEach(button=>button.addEventListener('click',()=>setPage(button.dataset.page)));
+document.getElementById('logout-button').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST',body:'{}'}).catch(()=>{});window.location.reload();});\ndocument.querySelectorAll('nav button[data-page]').forEach(button=>button.addEventListener('click',()=>setPage(button.dataset.page)));
 
 async function api(url, options={}) {
   const response=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
@@ -172,7 +192,49 @@ async function loadDashboard() {
   document.getElementById('approved-count').textContent=approved.candidates.length;
   document.getElementById('job-summary').textContent=j.jobs.length?j.jobs[0].title+' · Günlük '+j.jobs[0].daily_target+' firma hedefi':'Henüz keşif planı yok.';
 }
-async function initialize() {
+
+let lushaResults = [];
+async function checkLusha() {
+  try { const data=await api('/api/lusha/status'); document.getElementById('lusha-notice').textContent=data.configured?'Lusha API anahtarı sunucuda tanımlı. API yetkisi ilk aramada doğrulanacak.':'Lusha API anahtarı tanımlı değil.'; }
+  catch(e) { document.getElementById('lusha-notice').textContent=e.message; }
+}
+function dataPoints(row) {
+  const reveal=Array.isArray(row.canReveal)?row.canReveal:[];
+  return reveal.map(x=>esc(x.field)+' · '+Number(x.credits||0)+' kredi').join(' / ') || (Array.isArray(row.has)?row.has.map(esc).join(', '):'Ön izleme');
+}
+async function loadSavedContacts() {
+  try {
+    const data=await api('/api/contacts');
+    document.getElementById('saved-contact-rows').innerHTML=(data.contacts||[]).length?data.contacts.map(c=>'<tr><td><b>'+esc(c.full_name||'İsimsiz kişi')+'</b></td><td>'+esc(c.job_title||'—')+'</td><td>'+esc(c.company_name||'—')+'</td><td>'+esc(c.email||'—')+'</td><td>'+esc(c.phone||'—')+'</td></tr>').join(''):'<tr><td colspan="5">Henüz kaydedilmiş kişi yok.</td></tr>';
+  } catch(e) { document.getElementById('saved-contact-rows').innerHTML='<tr><td colspan="5">'+esc(e.message)+'</td></tr>'; }
+}
+document.getElementById('lusha-search-form').addEventListener('submit',async e=>{
+  e.preventDefault(); const form=new FormData(e.currentTarget);
+  const titles=String(form.get('titles')||'').split(',').map(x=>x.trim()).filter(Boolean);
+  showMessage('lusha-search-message','Lusha aranıyor...');
+  try {
+    const data=await api('/api/lusha/search',{method:'POST',body:JSON.stringify({domain:form.get('domain'),titles})});
+    lushaResults=data.results||[];
+    document.getElementById('lusha-billing').textContent=data.billing?'Arama kredisi: '+(data.billing.creditsCharged??'—')+' · Sonuç: '+lushaResults.length:'Sonuç: '+lushaResults.length;
+    document.getElementById('lusha-rows').innerHTML=lushaResults.length?lushaResults.map((x,i)=>'<tr><td><input type="checkbox" class="lusha-select" data-index="'+i+'" '+(x.id?'':'disabled')+'></td><td><b>'+esc([x.firstName,x.lastName].filter(Boolean).join(' ')||x.fullName||'İsim ön izlemesi yok')+'</b><small>'+esc(x.location?.city||x.location?.country||'')+'</small></td><td>'+esc(x.jobTitle?.title||x.jobTitle||'—')+'</td><td>'+esc(x.company?.name||x.companyName||form.get('domain'))+'</td><td>'+dataPoints(x)+'</td></tr>').join(''):'<tr><td colspan="5">Lusha bu filtrelerle sonuç döndürmedi.</td></tr>';
+    document.getElementById('reveal-selected').disabled=!lushaResults.some(x=>x.id);
+    showMessage('lusha-search-message','Arama tamamlandı. İletişim bilgilerini açmak için kişileri seç.');
+    document.querySelectorAll('.lusha-select').forEach(el=>el.addEventListener('change',()=>{document.getElementById('reveal-selected').disabled=!document.querySelectorAll('.lusha-select:checked').length;}));
+  } catch(err) { lushaResults=[]; showMessage('lusha-search-message',err.message,true); document.getElementById('lusha-rows').innerHTML='<tr><td colspan="5">'+esc(err.message)+'</td></tr>'; }
+});
+document.getElementById('reveal-selected').addEventListener('click',async()=>{
+  const ids=[...document.querySelectorAll('.lusha-select:checked')].map(el=>lushaResults[Number(el.dataset.index)]?.id).filter(Boolean);
+  if(!ids.length) return;
+  if(!confirm(ids.length+' kişinin iş e-postası açılacak. Lusha planınıza göre kredi kullanılabilir. Devam edilsin mi?')) return;
+  const button=document.getElementById('reveal-selected'); button.disabled=true; button.textContent='Açılıyor...';
+  try {
+    const data=await api('/api/lusha/reveal',{method:'POST',body:JSON.stringify({ids,reveal:['emails']})});
+    document.getElementById('lusha-billing').textContent='Açılan kişi: '+data.saved+' · Kullanılan kredi: '+(data.billing?.creditsCharged??'Lusha yanıtında belirtilmedi');
+    showMessage('lusha-search-message',data.saved+' kişi CRM\\'e kaydedildi.'); await loadSavedContacts();
+  } catch(err) { showMessage('lusha-search-message',err.message,true); }
+  finally { button.disabled=false; button.textContent='Seçilenlerin e-postasını aç'; }
+});
+\nasync function initialize() {
   try {
     await api('/api/health');
     document.getElementById('db-status').textContent='● POSTGRESQL BAĞLI　　PA';
@@ -184,4 +246,16 @@ async function initialize() {
     document.getElementById('candidate-rows').innerHTML='<tr><td colspan="6">Veritabanı bağlantısı kurulamadı.</td></tr>';
   }
 }
-initialize();
+const loginMarkup = document.createElement('div');
+loginMarkup.id='login-screen';
+loginMarkup.innerHTML='<form id="login-form"><div class="login-brand">SATIŞ</div><h1>CRM Girişi</h1><p>Şirket ekibinizin güvenli çalışma alanı</p><label>Kullanıcı adı<input name="username" autocomplete="username" required></label><label>Şifre<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">Giriş yap</button><div id="login-error" class="form-message error"></div></form>';
+document.body.appendChild(loginMarkup);
+document.getElementById('login-form').addEventListener('submit',async e=>{
+  e.preventDefault(); const body=Object.fromEntries(new FormData(e.currentTarget).entries());
+  const error=document.getElementById('login-error'); error.textContent='Giriş kontrol ediliyor...';
+  try { await api('/api/auth/login',{method:'POST',body:JSON.stringify(body)}); loginMarkup.remove(); document.querySelector('aside').style.display=''; document.querySelector('main').style.display=''; await initialize(); }
+  catch(err) { error.textContent=err.message; }
+});
+document.querySelector('aside').style.display='none'; document.querySelector('main').style.display='none';
+api('/api/auth/me').then(async()=>{loginMarkup.remove();document.querySelector('aside').style.display='';document.querySelector('main').style.display='';await initialize();}).catch(()=>{});
+
