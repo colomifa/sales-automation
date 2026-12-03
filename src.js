@@ -3,7 +3,7 @@ import './style.css';
 let companies = [];
 let candidates = [];
 let jobs = [];
-let activePage = 'discovery';
+let activePage = 'companies';
 const app = document.querySelector('#app');
 
 app.innerHTML = `
@@ -12,8 +12,8 @@ app.innerHTML = `
   <div class="label">SATIŞ YÖNETİMİ</div>
   <nav>
     <button data-page="dashboard">▦　Genel Bakış</button>
-    <button data-page="discovery" class="active">⌕　Firma Keşif</button>
-    <button data-page="companies">▤　Firma Havuzu</button>
+    <button data-page="discovery">⌕　Firma Keşif</button>
+    <button data-page="companies" class="active">▤　Firma Havuzu</button>
     <button data-page="contacts">♙　Yetkili Kişiler</button>
     <button data-page="team">♧　Ekip Üyeleri</button>
     <button data-page="approvals" disabled>☑　Onay Kuyruğu</button>
@@ -33,7 +33,7 @@ app.innerHTML = `
     </div>
     <article><h3>Keşif çalışma durumu</h3><div id="job-summary" class="muted">Çalışma yükleniyor...</div></article>
   </section>
-  <section id="discovery-page" class="page">
+  <section id="discovery-page" class="page hidden">
     <div class="eyebrow">POTANSİYEL MÜŞTERİ BULMA</div>
     <h1>Firma Keşif</h1>
     <p>Sektör ayrımı olmadan Türkiye'deki farklı alanlardan şirketleri açık kaynaklardan bul. Lusha kontrolü ayrı ve isteğe bağlıdır.</p>
@@ -54,9 +54,9 @@ app.innerHTML = `
       <h3>Keşif planları</h3><div id="jobs-list" class="job-list">Yükleniyor...</div>
     </article>
   </section>
-  <section id="companies-page" class="page hidden">
-    <div class="eyebrow">CRM</div><h1>Firma Havuzu</h1><p>Keşif kuyruğundan onaylayarak aktardığın firmalar burada tutulur.</p>
-    <article class="tablecard"><div class="filters"><input id="company-q" placeholder="Firma veya sektör ara..."><select id="company-seg"><option value="">Tüm segmentler</option><option>B2B</option><option>E-ticaret</option></select></div>
+  <section id="companies-page" class="page">
+    <div class="eyebrow">CRM</div><h1>Firma Havuzu</h1><p>CRM’de kayıtlı firmalar. Başlangıç listesi ve sonradan eklenen tüm kayıtlar burada görünür.</p>
+    <article class="tablecard"><div class="table-heading"><div><b id="company-count">Firmalar yükleniyor…</b></div><button id="refresh-companies" class="secondary">Yenile</button></div><div class="filters"><input id="company-q" placeholder="Firma veya sektör ara..."><select id="company-seg"><option value="">Tüm segmentler</option><option>B2B</option><option>E-ticaret</option></select></div>
       <div class="table-wrap"><table><thead><tr><th>FİRMA</th><th>SEGMENT</th><th>ÖDEME TESPİTİ</th><th>PUAN</th><th>DURUM</th></tr></thead><tbody id="company-rows"></tbody></table></div>
     </article>
   </section>
@@ -151,8 +151,21 @@ async function loadJobs() {
     <div class="job-row"><div><b>${esc(j.title)}</b><small>${j.target_segment==='both'?'B2B + E-ticaret':esc(j.target_segment)} · Günlük hedef: ${j.daily_target}</small></div><span class="status-pill">Taslak · Kaynak bekliyor</span></div>`).join(''):'Henüz keşif planı kaydedilmedi.';
 }
 async function loadCompanies() {
-  const data=await api('/api/companies'); companies=data.companies||[]; renderCompanies();
+  const tbody=document.getElementById('company-rows');
+  try {
+    const data=await api('/api/companies');
+    companies=data.companies||[];
+    renderCompanies();
+    const count=document.getElementById('company-count');
+    if(count) count.textContent=companies.length+' firma kayıtlı';
+  } catch(error) {
+    companies=[];
+    if(tbody) tbody.innerHTML='<tr><td colspan="5">Firmalar yüklenemedi: '+esc(error.message)+'</td></tr>';
+    const count=document.getElementById('company-count');
+    if(count) count.textContent='Firma listesi alınamadı';
+  }
 }
+document.getElementById('refresh-companies').addEventListener('click',loadCompanies);
 function renderCompanies() {
   const q=document.getElementById('company-q').value.toLocaleLowerCase('tr');
   const seg=document.getElementById('company-seg').value;
@@ -161,7 +174,7 @@ function renderCompanies() {
 }
 document.getElementById('company-q').addEventListener('input',renderCompanies);
 document.getElementById('company-seg').addEventListener('change',renderCompanies);
-document.getElementById('refresh-candidates').addEventListener('click',()=>loadCandidates().catch(e=>showMessage('candidate-message',e.message,true)));
+
 
 async function loadDiscovered() {
   const data=await api('/api/discovery/companies');
@@ -200,14 +213,7 @@ document.getElementById('job-form').addEventListener('submit',async e=>{
   finally { button.disabled=false; button.textContent='Karışık şirketleri bul ve ekle'; }
 });
 document.getElementById('refresh-discovered').addEventListener('click',()=>loadDiscovered().catch(e=>showMessage('job-message',e.message,true)));
-document.getElementById('candidate-form').addEventListener('submit',async e=>{
-  e.preventDefault(); const body=Object.fromEntries(new FormData(e.currentTarget).entries());
-  try {
-    await api('/api/discovery/candidates',{method:'POST',body:JSON.stringify(body)});
-    e.currentTarget.reset(); showMessage('candidate-message','Aday firma inceleme kuyruğuna kaydedildi.');
-    await loadCandidates();
-  } catch(err) { showMessage('candidate-message',err.message,true); }
-});
+
 async function loadDashboard() {
   const [co,ca,approved,j]=await Promise.all([
     api('/api/companies'),api('/api/discovery/candidates?status=pending'),
@@ -280,13 +286,14 @@ document.getElementById('team-form').addEventListener('submit',async e=>{
 async function initialize() {
   try {
     await api('/api/health');
-    document.getElementById('db-status').textContent='● POSTGRESQL BAĞLI　　PA';
+    document.getElementById('db-status').textContent='● POSTGRESQL BAĞLI';
     document.getElementById('db-status').style.color='#159b71';
-    await Promise.all([loadCandidates(),loadJobs()]);
+    await Promise.all([loadCompanies(),loadJobs()]);
   } catch(e) {
-    document.getElementById('db-status').textContent='● VERİTABANI BAĞLANTISI YOK';
+    document.getElementById('db-status').textContent='● VERİTABANI / API HATASI';
     document.getElementById('db-status').style.color='#b45309';
-    document.getElementById('candidate-rows').innerHTML='<tr><td colspan="6">Veritabanı bağlantısı kurulamadı.</td></tr>';
+    const tbody=document.getElementById('company-rows');
+    if(tbody) tbody.innerHTML='<tr><td colspan="5">Veriler yüklenemedi: '+esc(e.message)+'</td></tr>';
   }
 }
 const loginMarkup = document.createElement('div');
