@@ -36,42 +36,40 @@ app.innerHTML = `
   <section id="discovery-page" class="page">
     <div class="eyebrow">POTANSİYEL MÜŞTERİ BULMA</div>
     <h1>Firma Keşif</h1>
-    <p>Türkiye'de hem B2B hem e-ticaret firmalarını tek havuzda araştırmaya hazırlanın.</p>
-    <div class="notice warning"><b>Keşif kaynağı henüz bağlanmadı.</b><br>Bu sürüm keşif hedefini ve aday değerlendirme kuyruğunu kaydeder. Otomatik internet taraması, gerçek firma bulma ve ödeme altyapısı doğrulaması bir sonraki entegrasyon adımıdır. Şu an sahte firma sonucu üretilmez.</div>
-    <div class="twocol discovery-grid">
-      <article>
-        <h3>Yeni keşif çalışması</h3><p>Günlük hedefi ve firma segmentini belirle.</p>
-        <form id="job-form" class="stack">
-          <label>Çalışma adı<input name="title" required value="Türkiye B2B + E-ticaret Firma Keşfi" maxlength="120"></label>
-          <label>Hedef segment<select name="target_segment"><option value="both" selected>Her ikisi (B2B + E-ticaret)</option><option value="B2B">Sadece B2B</option><option value="E-ticaret">Sadece e-ticaret</option></select></label>
-          <label>Günlük firma hedefi<input name="daily_target" type="number" min="1" max="1000" value="100" required></label>
-          <button type="submit" class="primary">Keşif planını kaydet</button>
-          <div id="job-message" class="form-message"></div>
-        </form>
-      </article>
-      <article>
-        <h3>Aday firma ekle</h3><p>Bulduğun firma ve kanıt bağlantısını kuyruğa al.</p>
-        <form id="candidate-form" class="stack">
-          <label>Firma adı<input name="company_name" required maxlength="180" placeholder="Örn. Firma unvanı"></label>
-          <label>Segment<select name="segment"><option value="B2B">B2B</option><option value="E-ticaret">E-ticaret</option></select></label>
-          <label>Web sitesi<input name="website" type="url" placeholder="https://..."></label>
-          <label>Sektör<input name="sector" placeholder="Örn. Endüstriyel ürünler"></label>
-          <label>Kartla tahsilat / sanal POS kanıtı<input name="payment_evidence" placeholder="Bulunan bilgi veya 'araştırılacak'"></label>
-          <label>Kanıt / kaynak URL'si<input name="source_url" type="url" placeholder="https://..."></label>
-          <label>Not<textarea name="evidence_note" rows="2" placeholder="Kanıtın nerede bulunduğu, doğrulama notu"></textarea></label>
-          <label>İlk potansiyel puanı<select name="fit_score"><option>A</option><option>B</option><option selected>C</option></select></label>
-          <button type="submit" class="primary">Adayı kuyruğa ekle</button>
-          <div id="candidate-message" class="form-message"></div>
-        </form>
-      </article>
-    </div>
-    <article class="tablecard">
-      <div class="table-heading"><div><h3>İnceleme bekleyen adaylar</h3><p>Onayladığın adaylar CRM firma havuzuna aktarılır.</p></div><button id="refresh-candidates" class="secondary">Yenile</button></div>
-      <div class="table-wrap"><table><thead><tr><th>FİRMA</th><th>SEGMENT</th><th>ÖDEME KANITI</th><th>KAYNAK</th><th>PUAN</th><th>İŞLEM</th></tr></thead><tbody id="candidate-rows"><tr><td colspan="6">Adaylar yükleniyor...</td></tr></tbody></table></div>
+    <p>Sektör seçerek Türkiye'deki firmaları keşfet, Lusha kaydını kontrol et ve yetkililere ulaş.</p>
+    <article>
+      <h3>Firma keşif kriterleri</h3>
+      <p>Sektörü seç, firmaları Lusha şirket veritabanında ara. Sonuçlar bu ekranda saklanır.</p>
+      <form id="job-form" class="stack">
+        <label>Sektör
+          <select name="sector" required>
+            <option value="">Sektör seçin</option>
+            <option value="E-commerce">E-ticaret</option>
+            <option value="Retail">Perakende</option>
+            <option value="Wholesale">Toptan ticaret</option>
+            <option value="Manufacturing">Üretim / Sanayi</option>
+            <option value="Software">Yazılım / Teknoloji</option>
+            <option value="Financial Services">Finansal hizmetler</option>
+            <option value="Logistics">Lojistik / Taşımacılık</option>
+            <option value="Food and Beverage">Gıda</option>
+            <option value="Construction">İnşaat</option>
+            <option value="Healthcare">Sağlık</option>
+            <option value="Education">Eğitim</option>
+            <option value="Professional Services">Profesyonel hizmetler</option>
+          </select>
+        </label>
+        <label>Ülke<input name="country" value="Turkey" required maxlength="80"></label>
+        <label>Getirilecek firma sayısı<select name="limit"><option value="25">25 firma</option><option value="50" selected>50 firma</option><option value="100">100 firma</option></select></label>
+        <button type="submit" class="primary" id="discover-button">Kaydet ve firmaları getir</button>
+        <div id="job-message" class="form-message"></div>
+      </form>
     </article>
     <article class="tablecard">
-      <h3>Keşif planları</h3><p>Kaydedilen hedefler. Harici arama servisi bağlanana kadar planlar taslak olarak tutulur.</p>
-      <div id="jobs-list" class="job-list">Yükleniyor...</div>
+      <div class="table-heading"><div><h3>Bulunan firmalar</h3><p>Her firmanın Lusha şirket kaydı ve yetkili arama durumu burada görünür.</p></div><button id="refresh-discovered" class="secondary">Yenile</button></div>
+      <div class="table-wrap"><table><thead><tr><th>FİRMA</th><th>SEKTÖR</th><th>ÇALIŞAN</th><th>ÜLKE / ŞEHİR</th><th>LUSHA KAYDI</th><th>İŞLEM</th></tr></thead><tbody id="discovered-rows"><tr><td colspan="6">Henüz firma aranmadı.</td></tr></tbody></table></div>
+    </article>
+    <article class="tablecard">
+      <h3>Keşif planları</h3><div id="jobs-list" class="job-list">Yükleniyor...</div>
     </article>
   </section>
   <section id="companies-page" class="page hidden">
@@ -131,6 +129,7 @@ function setPage(page) {
   document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
   document.getElementById('crumb').textContent=page==='discovery'?'Firma Keşif':page==='companies'?'Firma Havuzu':page==='contacts'?'Yetkili Kişiler':page==='team'?'Ekip Üyeleri':'Genel Bakış';
   if(page==='companies') loadCompanies();
+  if(page==='discovery') { loadDiscovered().catch(()=>{}); }
   if(page==='contacts') { checkLusha(); loadSavedContacts(); }
   if(page==='team') loadTeam();
   if(page==='dashboard') loadDashboard();
@@ -182,15 +181,38 @@ document.getElementById('company-q').addEventListener('input',renderCompanies);
 document.getElementById('company-seg').addEventListener('change',renderCompanies);
 document.getElementById('refresh-candidates').addEventListener('click',()=>loadCandidates().catch(e=>showMessage('candidate-message',e.message,true)));
 
+async function loadDiscovered() {
+  const data=await api('/api/discovery/companies');
+  const rows=data.companies||[];
+  document.getElementById('discovered-rows').innerHTML=rows.length?rows.map(x=>`<tr>
+    <td><b>${esc(x.name)}</b><small>${x.domain?'<a href="https://'+esc(x.domain)+'" target="_blank" rel="noopener noreferrer">'+esc(x.domain)+'</a>':'Alan adı yok'}</small></td>
+    <td>${esc(x.industry||x.search_sector||'—')}</td>
+    <td>${esc(x.employee_count??'—')}</td>
+    <td>${esc([x.city,x.country].filter(Boolean).join(', ')||'—')}</td>
+    <td><span class="status-pill">${x.lusha_id?'Var':'Kontrol edilemedi'}</span></td>
+    <td><button class="tiny approve" data-lusha-domain="${esc(x.domain||'')}">${x.domain?'Yetkilileri sorgula':'Alan adı yok'}</button></td>
+  </tr>`).join(''):'<tr><td colspan="6">Bu aramada firma bulunamadı.</td></tr>';
+  document.querySelectorAll('[data-lusha-domain]').forEach(b=>b.addEventListener('click',()=>{
+    if(!b.dataset.lushaDomain) return;
+    setPage('contacts');
+    document.querySelector('#lusha-search-form [name="domain"]').value=b.dataset.lushaDomain;
+    document.querySelector('#lusha-search-form').requestSubmit();
+  }));
+}
 document.getElementById('job-form').addEventListener('submit',async e=>{
-  e.preventDefault(); const form=new FormData(e.currentTarget);
-  const body=Object.fromEntries(form.entries()); body.daily_target=Number(body.daily_target);
+  e.preventDefault();
+  const form=new FormData(e.currentTarget);
+  const body={sector:form.get('sector'),country:form.get('country'),limit:Number(form.get('limit'))};
+  const button=document.getElementById('discover-button'); button.disabled=true; button.textContent='Firmalar aranıyor...';
+  showMessage('job-message','Lusha şirket veritabanında sektör taraması yapılıyor...');
   try {
-    await api('/api/discovery/jobs',{method:'POST',body:JSON.stringify(body)});
-    showMessage('job-message','Keşif planı veritabanına kaydedildi. Otomatik tarama servisi henüz bağlı değil.');
-    await loadJobs();
+    const data=await api('/api/discovery/search',{method:'POST',body:JSON.stringify(body)});
+    showMessage('job-message',data.count+' firma bulundu ve listeye kaydedildi. Lusha arama kredisi: '+(data.billing?.creditsCharged??'yanıtta belirtilmedi'));
+    await loadDiscovered(); await loadJobs();
   } catch(err) { showMessage('job-message',err.message,true); }
+  finally { button.disabled=false; button.textContent='Kaydet ve firmaları getir'; }
 });
+document.getElementById('refresh-discovered').addEventListener('click',()=>loadDiscovered().catch(e=>showMessage('job-message',e.message,true)));
 document.getElementById('candidate-form').addEventListener('submit',async e=>{
   e.preventDefault(); const body=Object.fromEntries(new FormData(e.currentTarget).entries());
   try {
