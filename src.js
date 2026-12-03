@@ -84,7 +84,7 @@ app.innerHTML = `
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function showMessage(id, text, isError=false) {
+function safeUrl(value) {\n  try { const url = new URL(String(value)); return ['http:', 'https:'].includes(url.protocol) ? url.href : ''; } catch { return ''; }\n}\nfunction showMessage(id, text, isError=false) {
   const el=document.getElementById(id); el.textContent=text; el.className='form-message '+(isError?'error':'success');
 }
 function setPage(page) {
@@ -110,7 +110,7 @@ async function loadCandidates() {
   document.getElementById('candidate-rows').innerHTML=candidates.length?candidates.map(x=>`
     <tr><td><b>${esc(x.company_name)}</b><small>${esc(x.website||x.sector||'')}</small></td><td>${esc(x.segment)}</td>
     <td>${esc(x.payment_evidence||'Henüz doğrulanmadı')}</td>
-    <td>${x.source_url?'<a href="'+esc(x.source_url)+'" target="_blank" rel="noopener noreferrer">Kaynağı aç</a>':'—'}</td>
+    <td>${safeUrl(x.source_url)?'<a href="'+esc(safeUrl(x.source_url))+'" target="_blank" rel="noopener noreferrer">Kaynağı aç</a>':'—'}</td>
     <td><span class="score ${esc(x.fit_score.toLowerCase())}">${esc(x.fit_score)}</span></td>
     <td><button class="tiny approve" data-approve="${x.id}">CRM'e aktar</button> <button class="tiny reject" data-reject="${x.id}">Reddet</button></td></tr>`).join(''):'<tr><td colspan="6">Bekleyen aday yok. Bir aday ekleyebilir veya keşif kaynağı entegrasyonunu bekleyebilirsin.</td></tr>';
   document.querySelectorAll('[data-approve]').forEach(b=>b.addEventListener('click',()=>reviewCandidate(b.dataset.approve,'approve')));
