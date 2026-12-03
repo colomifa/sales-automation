@@ -162,9 +162,9 @@ app.use('/api', (req, res, next) => {
 });
 app.get('/api/lusha/status', (_req, res) => res.json({ configured: Boolean(process.env.LUSHA_API_KEY) }));
 app.post('/api/lusha/search', async (req, res) => {
-  const domain = String(req.body?.domain || '').trim().toLowerCase().replace(/^https?:\\/\\//,'').replace(/^www\\./,'').split('/')[0];
+  const domain = String(req.body?.domain || '').trim().toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').split('/')[0];
   const titles = Array.isArray(req.body?.titles) ? req.body.titles.map(x => String(x).trim()).filter(Boolean).slice(0,12) : [];
-  if (!domain || !/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(domain)) return res.status(400).json({ error: 'Geçerli bir firma alan adı girin (ör. firma.com).' });
+  if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) return res.status(400).json({ error: 'Geçerli bir firma alan adı girin (ör. firma.com).' });
   if (!process.env.LUSHA_API_KEY) return res.status(503).json({ error: 'Lusha API anahtarı tanımlı değil.' });
   const filters = { companies: { include: { domains: [domain] } } };
   if (titles.length) filters.contacts = { include: { jobTitles: titles } };
