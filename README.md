@@ -1,4 +1,4 @@
-# Posfix Satış Otomasyonu
+# Satış | Firma Keşif ve CRM
 
 Türkçe B2B/e-ticaret potansiyel müşteri CRM arayüzü.
 
