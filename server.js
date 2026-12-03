@@ -87,6 +87,9 @@ async function initializeDatabase() {
     if (!process.env.APP_ADMIN_USERNAME || !process.env.APP_ADMIN_PASSWORD || !process.env.SESSION_SECRET) throw new Error('APP_ADMIN_USERNAME, APP_ADMIN_PASSWORD ve SESSION_SECRET tanımlanmalıdır.');
     const passwordHash = await hashPassword(process.env.APP_ADMIN_PASSWORD);
     await pool.query("INSERT INTO app_users (username, password_hash, role) VALUES ($1,$2,'admin')", [process.env.APP_ADMIN_USERNAME, passwordHash]);
+  } else if (process.env.APP_ADMIN_USERNAME && process.env.APP_ADMIN_PASSWORD) {
+    const passwordHash = await hashPassword(process.env.APP_ADMIN_PASSWORD);
+    await pool.query("UPDATE app_users SET password_hash = $1 WHERE lower(username) = lower($2) AND role = 'admin'", [passwordHash, process.env.APP_ADMIN_USERNAME]);
   }
 
   await pool.query(`
