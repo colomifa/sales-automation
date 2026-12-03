@@ -23,7 +23,72 @@ const pool = new Pool({
 
 app.use(express.json({ limit: '1mb' }));
 
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+const scrypt = promisify(crypto.scrypt);
+app.set('trust proxy', 1);
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const loginAttempts = new Map();
+const cookieName = 'satis_session';
+const hashPassword = async (password, salt = crypto.randomBytes(16).toString('hex')) => {
+  const derived = await scrypt(password, salt, 64);
+  return salt + ':' + derived.toString('hex');
+};
+const verifyPassword = async (password, stored) => {
+  const [salt, hash] = String(stored || '').split(':');
+  if (!salt || !hash) return false;
+  const derived = await scrypt(password, salt, 64);
+  const expected = Buffer.from(hash, 'hex');
+  return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
+};
+const cookieValue = (req, name) => {
+  const raw = req.headers.cookie || '';
+  const pair = raw.split(';').map(x => x.trim()).find(x => x.startsWith(name + '='));
+  return pair ? decodeURIComponent(pair.slice(name.length + 1)) : '';
+};
+const setSessionCookie = (res, token) => res.cookie(cookieName, token, {
+  httpOnly: true, secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict', path: '/', maxAge: SESSION_TTL_MS
+});
+const clearSessionCookie = res => res.clearCookie(cookieName, {
+  httpOnly: true, secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict', path: '/'
+});
+async function authGuard(req, res, next) {
+  try {
+    const token = cookieValue(req, cookieName);
+    if (!token) return res.status(401).json({ error: 'Oturum açmanız gerekiyor.' });
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const { rows } = await pool.query(`
+      SELECT u.id, u.username, u.role
+      FROM app_sessions s JOIN app_users u ON u.id = s.user_id
+      WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.active = TRUE
+    `, [tokenHash]);
+    if (!rows.length) return res.status(401).json({ error: 'Oturum süresi dolmuş. Yeniden giriş yapın.' });
+    req.user = rows[0];
+    next();
+  } catch (error) {
+    console.error('Auth check failed:', error.message);
+    res.status(500).json({ error: 'Oturum doğrulanamadı.' });
+  }
+}
+
+
 async function initializeDatabase() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS app_users (id BIGSERIAL PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')), active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE IF NOT EXISTS app_sessions (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE INDEX IF NOT EXISTS app_sessions_expiry_idx ON app_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS crm_contacts (id BIGSERIAL PRIMARY KEY, lusha_id TEXT NOT NULL UNIQUE, company_name TEXT, full_name TEXT, job_title TEXT, department TEXT, email TEXT, phone TEXT, linkedin_url TEXT, raw_data JSONB NOT NULL DEFAULT '{}'::jsonb, revealed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE IF NOT EXISTS lusha_audit (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES app_users(id), action TEXT NOT NULL, lusha_contact_id TEXT, credits INTEGER, details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+  `);
+  const userCount = await pool.query('SELECT COUNT(*)::int AS count FROM app_users');
+  if (userCount.rows[0].count === 0) {
+    if (!process.env.APP_ADMIN_USERNAME || !process.env.APP_ADMIN_PASSWORD || !process.env.SESSION_SECRET) throw new Error('APP_ADMIN_USERNAME, APP_ADMIN_PASSWORD ve SESSION_SECRET tanımlanmalıdır.');
+    const passwordHash = await hashPassword(process.env.APP_ADMIN_PASSWORD);
+    await pool.query("INSERT INTO app_users (username, password_hash, role) VALUES ($1,$2,'admin')", [process.env.APP_ADMIN_USERNAME, passwordHash]);
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS companies (
       id BIGSERIAL PRIMARY KEY,
@@ -58,6 +123,108 @@ CREATE INDEX IF NOT EXISTS discovery_candidates_status_idx ON discovery_candidat
     `);
   }
 }
+
+
+app.post('/api/auth/login', async (req, res) => {
+  const username = String(req.body?.username || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const ip = req.ip || 'unknown';
+  const key = ip + ':' + username;
+  const state = loginAttempts.get(key) || { count: 0, until: 0 };
+  if (state.until > Date.now()) return res.status(429).json({ error: 'Çok fazla başarısız deneme. Birkaç dakika sonra tekrar deneyin.' });
+  try {
+    const found = await pool.query('SELECT id, username, password_hash, role FROM app_users WHERE lower(username) = lower($1) AND active = TRUE', [username]);
+    const valid = found.rowCount && await verifyPassword(password, found.rows[0].password_hash);
+    if (!valid) {
+      state.count += 1;
+      if (state.count >= 6) { state.until = Date.now() + 10 * 60 * 1000; state.count = 0; }
+      loginAttempts.set(key, state);
+      return res.status(401).json({ error: 'Kullanıcı adı veya şifre hatalı.' });
+    }
+    loginAttempts.delete(key);
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await pool.query('INSERT INTO app_sessions (user_id, token_hash, expires_at) VALUES ($1,$2,NOW() + INTERVAL \'7 days\')', [found.rows[0].id, tokenHash]);
+    setSessionCookie(res, token);
+    res.json({ ok: true, user: { username: found.rows[0].username, role: found.rows[0].role } });
+  } catch (error) { console.error('Login failed:', error.message); res.status(500).json({ error: 'Giriş yapılamadı.' }); }
+});
+app.get('/api/auth/me', authGuard, (req, res) => res.json({ user: req.user }));
+app.post('/api/auth/logout', async (req, res) => {
+  const token = cookieValue(req, cookieName);
+  if (token) await pool.query('DELETE FROM app_sessions WHERE token_hash = $1', [crypto.createHash('sha256').update(token).digest('hex')]).catch(() => {});
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+app.use('/api', (req, res, next) => {
+  if (req.path === '/health' || req.path === '/auth/login' || req.path === '/auth/me' || req.path === '/auth/logout') return next();
+  return authGuard(req, res, next);
+});
+app.get('/api/lusha/status', (_req, res) => res.json({ configured: Boolean(process.env.LUSHA_API_KEY) }));
+app.post('/api/lusha/search', async (req, res) => {
+  const domain = String(req.body?.domain || '').trim().toLowerCase().replace(/^https?:\\/\\//,'').replace(/^www\\./,'').split('/')[0];
+  const titles = Array.isArray(req.body?.titles) ? req.body.titles.map(x => String(x).trim()).filter(Boolean).slice(0,12) : [];
+  if (!domain || !/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(domain)) return res.status(400).json({ error: 'Geçerli bir firma alan adı girin (ör. firma.com).' });
+  if (!process.env.LUSHA_API_KEY) return res.status(503).json({ error: 'Lusha API anahtarı tanımlı değil.' });
+  const filters = { companies: { include: { domains: [domain] } } };
+  if (titles.length) filters.contacts = { include: { jobTitles: titles } };
+  try {
+    const response = await fetch('https://api.lusha.com/v3/contacts/prospecting', {
+      method: 'POST',
+      headers: { 'api_key': process.env.LUSHA_API_KEY, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ pagination: { page: 0, size: 25 }, filters, options: { includePartialProfiles: true, excludeDnc: true } })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error('Lusha search error:', response.status, JSON.stringify(data).slice(0,1200));
+      return res.status(response.status === 401 || response.status === 403 ? 502 : response.status).json({ error: response.status === 403 ? 'Lusha bu API özelliğine erişim vermedi. Hesabınızda Prospecting API yetkisini ve planınızı kontrol edin.' : response.status === 401 ? 'Lusha API anahtarı geçersiz.' : (data.message || 'Lusha araması başarısız oldu.') });
+    }
+    const results = data.results || data.contacts || [];
+    await pool.query('INSERT INTO lusha_audit (user_id, action, credits, details) VALUES ($1,$2,$3,$4)', [req.user.id, 'search', Number(data.billing?.creditsCharged || 0), JSON.stringify({ domain, count: results.length })]);
+    res.json({ results, billing: data.billing || null, pagination: data.pagination || null });
+  } catch (error) { console.error('Lusha search failed:', error.message); res.status(502).json({ error: 'Lusha servisine ulaşılamadı.' }); }
+});
+app.post('/api/lusha/reveal', async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.map(String))].slice(0,10) : [];
+  const reveal = Array.isArray(req.body?.reveal) ? req.body.reveal.filter(x => ['emails','phones'].includes(x)) : ['emails'];
+  if (!ids.length) return res.status(400).json({ error: 'Açılacak kişi seçilmedi.' });
+  if (!reveal.length) return res.status(400).json({ error: 'E-posta veya telefon alanı seçin.' });
+  if (!process.env.LUSHA_API_KEY) return res.status(503).json({ error: 'Lusha API anahtarı tanımlı değil.' });
+  try {
+    const response = await fetch('https://api.lusha.com/v3/contacts/enrich', {
+      method: 'POST',
+      headers: { 'api_key': process.env.LUSHA_API_KEY, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ ids, reveal, waterfallEnabled: false })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error('Lusha reveal error:', response.status, JSON.stringify(data).slice(0,1200));
+      return res.status(response.status === 401 || response.status === 403 ? 502 : response.status).json({ error: response.status === 403 ? 'Lusha bu veri açma işlemini planınızda desteklemiyor veya kredi yetersiz.' : (data.message || 'Kişi bilgileri açılamadı.') });
+    }
+    const results = data.results || data.contacts || [];
+    for (const item of results) {
+      const id = String(item.id || item.contactId || '');
+      if (!id) continue;
+      const emails = item.emails || [];
+      const phones = item.phones || [];
+      const email = emails.find(x => x.type === 'work')?.email || emails[0]?.email || null;
+      const phone = phones.find(x => x.type === 'mobile')?.number || phones.find(x => x.type === 'direct')?.number || phones[0]?.number || null;
+      const name = [item.firstName, item.lastName].filter(Boolean).join(' ') || item.fullName || null;
+      await pool.query(`INSERT INTO crm_contacts (lusha_id, company_name, full_name, job_title, department, email, phone, linkedin_url, raw_data, revealed_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+        ON CONFLICT (lusha_id) DO UPDATE SET company_name=EXCLUDED.company_name, full_name=EXCLUDED.full_name, job_title=EXCLUDED.job_title, department=EXCLUDED.department, email=COALESCE(EXCLUDED.email,crm_contacts.email), phone=COALESCE(EXCLUDED.phone,crm_contacts.phone), linkedin_url=COALESCE(EXCLUDED.linkedin_url,crm_contacts.linkedin_url), raw_data=EXCLUDED.raw_data, revealed_at=NOW()`,
+        [id, item.company?.name || item.companyName || null, name, item.jobTitle?.title || item.jobTitle || null, item.department || null, email, phone, item.socialLinks?.linkedin || item.linkedinUrl || null, JSON.stringify(item)]);
+      await pool.query('INSERT INTO lusha_audit (user_id, action, lusha_contact_id, credits, details) VALUES ($1,$2,$3,$4,$5)', [req.user.id, 'reveal', id, Number(data.billing?.creditsCharged || 0), JSON.stringify({ reveal })]);
+    }
+    res.json({ results, billing: data.billing || null, saved: results.length });
+  } catch (error) { console.error('Lusha reveal failed:', error.message); res.status(502).json({ error: 'Lusha veri açma işlemi tamamlanamadı.' }); }
+});
+app.get('/api/contacts', async (_req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT id, lusha_id, company_name, full_name, job_title, department, email, phone, linkedin_url, revealed_at FROM crm_contacts ORDER BY revealed_at DESC NULLS LAST, id DESC LIMIT 1000');
+    res.json({ contacts: rows });
+  } catch (error) { console.error(error); res.status(500).json({ error: 'Yetkili kişiler alınamadı.' }); }
+});
 
 app.get('/api/health', async (_req, res) => {
   try {
