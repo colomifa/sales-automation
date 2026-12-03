@@ -195,7 +195,7 @@ app.use(express.static(path.join(__dirname, 'dist')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'dist', 'index.html')));
 
 initializeDatabase()
-  .then(() => app.listen(port, '0.0.0.0', () => console.log(`Posfix Sales Automation listening on ${port}`)))
+  .then(() => app.listen(port, '0.0.0.0', () => console.log(`Satis Automation listening on ${port}`)))
   .catch((error) => {
     console.error('Database initialization failed:', error);
     process.exit(1);
