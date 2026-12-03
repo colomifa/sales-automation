@@ -14,7 +14,8 @@ app.innerHTML = `
     <button data-page="dashboard">▦　Genel Bakış</button>
     <button data-page="discovery" class="active">⌕　Firma Keşif</button>
     <button data-page="companies">▤　Firma Havuzu</button>
-    <button data-page="contacts">♙　Yetkili Kişiler</button>\n    <button data-page="team">♧　Ekip Üyeleri</button>
+    <button data-page="contacts">♙　Yetkili Kişiler</button>
+    <button data-page="team">♧　Ekip Üyeleri</button>
     <button data-page="approvals" disabled>☑　Onay Kuyruğu</button>
   </nav>
   <footer>●　<b>Güvenli CRM</b><small><button id="logout-button" class="logout-link">Oturumu kapat</button></small></footer>
@@ -130,7 +131,8 @@ function setPage(page) {
   document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
   document.getElementById('crumb').textContent=page==='discovery'?'Firma Keşif':page==='companies'?'Firma Havuzu':page==='contacts'?'Yetkili Kişiler':page==='team'?'Ekip Üyeleri':'Genel Bakış';
   if(page==='companies') loadCompanies();
-  if(page==='contacts') { checkLusha(); loadSavedContacts(); }\n  if(page==='team') loadTeam();
+  if(page==='contacts') { checkLusha(); loadSavedContacts(); }
+  if(page==='team') loadTeam();
   if(page==='dashboard') loadDashboard();
 }
 document.getElementById('logout-button').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST',body:'{}'}).catch(()=>{});window.location.reload();});
@@ -265,7 +267,8 @@ document.getElementById('team-form').addEventListener('submit',async e=>{
     await loadTeam();
   } catch(err) { showMessage('team-message',err.message,true); }
 });
-\nasync function initialize() {
+
+async function initialize() {
   try {
     await api('/api/health');
     document.getElementById('db-status').textContent='● POSTGRESQL BAĞLI　　PA';
