@@ -132,21 +132,151 @@ CREATE INDEX IF NOT EXISTS discovery_candidates_status_idx ON discovery_candidat
   }
 
 
-  // İlk gerçek firma havuzu: resmi şirket siteleri kaynak olarak saklanır.
-    // Kayıtlar yalnızca ad bazında mevcut değilse eklenir; iletişim kişisi/telefon/e-posta uydurulmaz.
-    const realCompanySeed = [["Koç Holding","B2B","Holding","https://www.koc.com.tr"],["Sabancı Holding","B2B","Holding","https://www.sabanci.com"],["Anadolu Grubu","B2B","Holding","https://www.anadolugroup.com"],["Eczacıbaşı Topluluğu","B2B","Holding ve sanayi","https://www.eczacibasi.com.tr"],["Zorlu Holding","B2B","Holding ve enerji","https://www.zorlu.com.tr"],["Borusan Holding","B2B","Sanayi ve lojistik","https://www.borusan.com"],["Doğuş Grubu","B2B","Holding ve hizmetler","https://www.dogusgrubu.com.tr"],["Alarko Holding","B2B","Holding ve mühendislik","https://www.alarko.com.tr"],["Sanko Holding","B2B","Sanayi ve tekstil","https://www.sanko.com.tr"],["Yıldız Holding","B2B","Gıda ve holding","https://www.yildizholding.com.tr"],["Tüpraş","B2B","Enerji ve rafineri","https://www.tupras.com.tr"],["Petkim","B2B","Petrokimya","https://www.petkim.com.tr"],["Aygaz","B2B","Enerji","https://www.aygaz.com.tr"],["Opet","B2B","Akaryakıt ve enerji","https://www.opet.com.tr"],["Enerjisa Enerji","B2B","Enerji","https://www.enerjisa.com.tr"],["Tofaş","B2B","Otomotiv","https://www.tofas.com.tr"],["Ford Otosan","B2B","Otomotiv","https://www.fordotosan.com.tr"],["Toyota Otomotiv Sanayi Türkiye","B2B","Otomotiv","https://www.toyota.com.tr"],["Oyak Renault","B2B","Otomotiv","https://www.renault.com.tr"],["Mercedes-Benz Türk","B2B","Otomotiv","https://www.mercedes-benz.com.tr"],["TürkTraktör","B2B","Tarım makineleri","https://www.turktraktor.com.tr"],["Otokar","B2B","Otomotiv ve savunma","https://www.otokar.com.tr"],["Karsan","B2B","Otomotiv","https://www.karsan.com"],["TEMSA","B2B","Otomotiv","https://www.temsa.com"],["Arçelik","B2B","Dayanıklı tüketim","https://www.arcelik.com"],["Vestel","B2B","Elektronik","https://www.vestel.com.tr"],["ASELSAN","B2B","Savunma ve teknoloji","https://www.aselsan.com"],["TUSAŞ","B2B","Havacılık ve savunma","https://www.tusas.com"],["ROKETSAN","B2B","Savunma sanayi","https://www.roketsan.com.tr"],["HAVELSAN","B2B","Savunma ve yazılım","https://www.havelsan.com.tr"],["STM","B2B","Savunma ve teknoloji","https://www.stm.com.tr"],["Kordsa","B2B","İleri malzeme ve tekstil","https://www.kordsa.com"],["Aksa Akrilik","B2B","Kimya ve tekstil","https://www.aksa.com"],["SASA Polyester","B2B","Kimya ve petrokimya","https://www.sasa.com.tr"],["Şişecam","B2B","Cam ve kimya","https://www.sisecam.com"],["Ülker","B2B","Gıda","https://www.ulker.com.tr"],["ETİ","B2B","Gıda","https://www.etietieti.com"],["Anadolu Efes","B2B","İçecek","https://www.anadoluefes.com"],["Coca-Cola İçecek","B2B","İçecek","https://www.ccicomtr.com"],["Şölen","B2B","Gıda","https://www.solen.com.tr"],["Pınar Süt","B2B","Gıda ve süt ürünleri","https://www.pinar.com.tr"],["Sütaş","B2B","Gıda ve süt ürünleri","https://www.sutas.com.tr"],["Torku","B2B","Gıda","https://www.torku.com.tr"],["Tat Gıda","B2B","Gıda","https://www.tatgida.com.tr"],["Banvit","B2B","Gıda","https://www.banvit.com"],["BİM","E-ticaret","Perakende","https://www.bim.com.tr"],["Migros","E-ticaret","Perakende","https://www.migros.com.tr"],["A101","E-ticaret","Perakende","https://www.a101.com.tr"],["ŞOK Marketler","E-ticaret","Perakende","https://www.sokmarket.com.tr"],["CarrefourSA","E-ticaret","Perakende","https://www.carrefoursa.com"],["Metro Türkiye","B2B","Toptan perakende","https://www.metro-tr.com"],["Bizim Toptan","B2B","Toptan ticaret","https://www.bizimtoptan.com.tr"],["Teknosa","E-ticaret","Elektronik perakende","https://www.teknosa.com"],["Vatan Bilgisayar","E-ticaret","Elektronik perakende","https://www.vatanbilgisayar.com"],["Hepsiburada","E-ticaret","E-ticaret pazaryeri","https://www.hepsiburada.com"],["Trendyol","E-ticaret","E-ticaret pazaryeri","https://www.trendyol.com"],["n11","E-ticaret","E-ticaret pazaryeri","https://www.n11.com"],["Pazarama","E-ticaret","E-ticaret pazaryeri","https://www.pazarama.com"],["ÇiçekSepeti","E-ticaret","E-ticaret pazaryeri","https://www.ciceksepeti.com"],["LC Waikiki","E-ticaret","Tekstil ve perakende","https://www.lcwaikiki.com"],["Mavi","E-ticaret","Tekstil ve perakende","https://www.mavi.com"],["Koton","E-ticaret","Tekstil ve perakende","https://www.koton.com"],["DeFacto","E-ticaret","Tekstil ve perakende","https://www.defacto.com.tr"],["FLO","E-ticaret","Ayakkabı perakendesi","https://www.flo.com.tr"],["Boyner","E-ticaret","Perakende","https://www.boyner.com.tr"],["Vakko","E-ticaret","Tekstil ve perakende","https://www.vakko.com"],["ebebek","E-ticaret","Anne ve bebek perakendesi","https://www.e-bebek.com"],["English Home","E-ticaret","Ev ve yaşam perakendesi","https://www.englishhome.com"],["Madame Coco","E-ticaret","Ev ve yaşam perakendesi","https://www.madamecoco.com"],["Koçtaş","E-ticaret","Yapı market ve perakende","https://www.koctas.com.tr"],["Pegasus Hava Yolları","B2B","Havacılık","https://www.flypgs.com"],["Türk Hava Yolları","B2B","Havacılık","https://www.turkishairlines.com"],["TAV Havalimanları","B2B","Havacılık ve işletmecilik","https://www.tavhavalimanlari.com.tr"],["Çelebi Havacılık","B2B","Havacılık hizmetleri","https://www.celebiaviation.com"],["Aras Kargo","B2B","Lojistik","https://www.araskargo.com.tr"],["Yurtiçi Kargo","B2B","Lojistik","https://www.yurticikargo.com"],["MNG Kargo","B2B","Lojistik","https://www.mngkargo.com.tr"],["Borusan Lojistik","B2B","Lojistik","https://www.borusanlojistik.com"],["Ekol Lojistik","B2B","Lojistik","https://www.ekol.com"],["Netlog Lojistik","B2B","Lojistik","https://www.netlog.com.tr"],["Türk Telekom","B2B","Telekomünikasyon","https://www.turktelekom.com.tr"],["Turkcell","B2B","Telekomünikasyon","https://www.turkcell.com.tr"],["Vodafone Türkiye","B2B","Telekomünikasyon","https://www.vodafone.com.tr"],["Türkiye İş Bankası","B2B","Bankacılık","https://www.isbank.com.tr"],["Garanti BBVA","B2B","Bankacılık","https://www.garantibbva.com.tr"],["Akbank","B2B","Bankacılık","https://www.akbank.com"],["Yapı Kredi","B2B","Bankacılık","https://www.yapikredi.com.tr"],["QNB Türkiye","B2B","Bankacılık","https://www.qnb.com.tr"],["DenizBank","B2B","Bankacılık","https://www.denizbank.com"],["VakıfBank","B2B","Bankacılık","https://www.vakifbank.com.tr"],["Ziraat Bankası","B2B","Bankacılık","https://www.ziraatbank.com.tr"],["Halkbank","B2B","Bankacılık","https://www.halkbank.com.tr"],["Türkiye Finans","B2B","Bankacılık","https://www.turkiyefinans.com.tr"],["Anadolu Sigorta","B2B","Sigortacılık","https://www.anadolusigorta.com.tr"],["Aksigorta","B2B","Sigortacılık","https://www.aksigorta.com.tr"],["Allianz Türkiye","B2B","Sigortacılık","https://www.allianz.com.tr"],["Medical Park","B2B","Sağlık hizmetleri","https://www.medicalpark.com.tr"],["Acıbadem Sağlık Grubu","B2B","Sağlık hizmetleri","https://www.acibadem.com.tr"],["Memorial Sağlık Grubu","B2B","Sağlık hizmetleri","https://www.memorial.com.tr"],["MLP Care","B2B","Sağlık hizmetleri","https://www.mlpcare.com"]];
-    let realCompanySeedInserted = 0;
-    for (const [name, segment, sector, website] of realCompanySeed) {
-      const inserted = await pool.query(
-        `INSERT INTO companies (name, segment, sector, payment_evidence, score, status, contact_name, source_url, is_demo)
-         SELECT $1, $2, $3, 'Araştırılacak', 'C', 'Yeni aday', NULL, $4, FALSE
-         WHERE NOT EXISTS (SELECT 1 FROM companies WHERE lower(trim(name)) = lower(trim($1)))
-         RETURNING id`,
-        [name, segment, sector, website]
+
+  // POS potansiyeli odaklı firma havuzu: tek seferlik sürüm geçişi.
+  // Gerçek POS işlem hacmi kamuya açık olmadığından, yüksek hacim yalnızca iş modeli/şube yoğunluğu potansiyeli olarak değerlendirilir.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS company_seed_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  const posSeedVersion = 2;
+  const migrationDone = await pool.query(
+    'SELECT 1 FROM company_seed_migrations WHERE version = $1',
+    [posSeedVersion]
+  );
+  if (migrationDone.rowCount === 0) {
+    const posMerchantSeed = [
+      ["Happy Center","Market / süpermarket","A","https://www.happycenter.com.tr"],
+      ["Mopaş Market","Market / süpermarket","A","https://www.mopas.com.tr"],
+      ["Çağrı Market","Market / süpermarket","A","https://www.cagrimarket.com.tr"],
+      ["Hakmar","Market / süpermarket","A","https://www.hakmar.com.tr"],
+      ["Onur Market","Market / süpermarket","A","https://www.onurmarket.com"],
+      ["Yunus Market","Market / süpermarket","A","https://www.yunusmarket.com.tr"],
+      ["Gimsa","Market / süpermarket","A","https://www.gimsa.com.tr"],
+      ["Seç Market","Mahalle marketleri ağı","A","https://www.secmarket.com.tr"],
+      ["Ekomini","Mahalle marketleri ağı","A","https://www.ekomini.com.tr"],
+      ["Gürmar","Market / süpermarket","A","https://www.gurmar.com.tr"],
+      ["Seyhanlar Market","Market / süpermarket","A","https://www.seyhanlar.com"],
+      ["KİM Market","Market / süpermarket","A","https://www.kimmarket.com.tr"],
+      ["Özpaş Market","Market / süpermarket","B","https://www.ozpas.com.tr"],
+      ["Başdaş Market","Market / süpermarket","B","https://www.basdas.com.tr"],
+      ["Pekdemir Market","Market / süpermarket","B","https://www.pekdemir.com"],
+      ["Çağdaş Market","Market / süpermarket","B","https://www.cagdasmarket.com.tr"],
+      ["Show Market","Market / süpermarket","B","https://www.showmarket.com.tr"],
+      ["Snowy Market","Market / süpermarket","B","https://www.snowy.com.tr"],
+      ["Özkuruşlar Market","Market / süpermarket","B","https://www.ozkuruslar.com.tr"],
+      ["Anpa Gross","Gross market","A","https://www.anpagross.com"],
+      ["Tarım Kredi Kooperatif Market","Market / süpermarket","A","https://www.tarimkredi.market"],
+      ["File Market","Market / süpermarket","A","https://www.file.com.tr"],
+      ["Makbul Kuruyemiş","Kuruyemiş perakendesi","A","https://www.makbul.com"],
+      ["Tuğba Kuruyemiş","Kuruyemiş perakendesi","A","https://www.tugbakuruyemis.com.tr"],
+      ["Çitlekçi","Kuruyemiş perakendesi","A","https://www.citlekci.com.tr"],
+      ["Köfteci Yusuf","Restoran / hızlı servis","A","https://www.kofteciyusuf.com"],
+      ["Tavuk Dünyası","Restoran zinciri","A","https://www.tavukdunyasi.com"],
+      ["BigChefs","Restoran zinciri","A","https://www.bigchefs.com.tr"],
+      ["Mado","Restoran / kafe","A","https://www.mado.com.tr"],
+      ["Kahve Dünyası","Kafe / çikolata perakendesi","A","https://www.kahvedunyasi.com"],
+      ["Simit Sarayı","Fırın / kafe","A","https://www.simitsarayi.com"],
+      ["Baydöner","Restoran zinciri","A","https://www.baydoner.com"],
+      ["Dürümle","Restoran / hızlı servis","A","https://www.durumle.com"],
+      ["Pidem","Restoran / hızlı servis","A","https://www.pidem.com.tr"],
+      ["HD İskender","Restoran zinciri","A","https://www.hdiskender.com.tr"],
+      ["Bursa Kebap Evi","Restoran zinciri","A","https://www.bursakebapevi.com.tr"],
+      ["KasapDöner","Restoran zinciri","A","https://www.kasapdoner.com"],
+      ["Usta Dönerci","Restoran / hızlı servis","A","https://www.ustadonerci.com.tr"],
+      ["Özsüt","Pastane / kafe","A","https://www.ozsut.com.tr"],
+      ["Saray Muhallebicisi","Pastane / restoran","A","https://www.saraymuhallebicisi.com"],
+      ["Pelit","Pastane / çikolata","A","https://www.pelit.com.tr"],
+      ["Divan Pastaneleri","Pastane / kafe","A","https://www.divan.com.tr"],
+      ["Espressolab","Kahve zinciri","A","https://www.espressolab.com"],
+      ["Kahve Diyarı","Kahve zinciri","B","https://www.kahvediyari.com.tr"],
+      ["Coffy","Kahve zinciri","A","https://www.coffy.com.tr"],
+      ["Gloria Jean's Coffees Türkiye","Kahve zinciri","A","https://www.gloriajeanscoffees.com.tr"],
+      ["Caffè Nero Türkiye","Kahve zinciri","A","https://www.caffenero.com.tr"],
+      ["The House Cafe","Restoran / kafe","B","https://www.thehousecafe.com"],
+      ["Midpoint","Restoran / kafe","A","https://www.midpoint.com.tr"],
+      ["Günaydın Et","Restoran / kasap","A","https://www.gunaydinet.com"],
+      ["Develi","Restoran zinciri","B","https://www.develi.com.tr"],
+      ["Gratis","Kozmetik perakendesi","A","https://www.gratis.com"],
+      ["Watsons Türkiye","Kozmetik perakendesi","A","https://www.watsons.com.tr"],
+      ["Eve Shop","Kozmetik perakendesi","A","https://www.eveshop.com.tr"],
+      ["Rossmann Türkiye","Kozmetik / kişisel bakım","A","https://www.rossmann.com.tr"],
+      ["Atasun Optik","Optik perakendesi","A","https://www.atasunoptik.com.tr"],
+      ["Toyzz Shop","Oyuncak perakendesi","B","https://www.toyzzshop.com"],
+      ["Civil","Anne / bebek perakendesi","A","https://www.civilim.com"],
+      ["Penti","Giyim perakendesi","A","https://www.penti.com"],
+      ["Colin's","Giyim perakendesi","A","https://www.colins.com.tr"],
+      ["Mudo","Giyim / ev yaşam perakendesi","B","https://www.mudo.com.tr"],
+      ["Madame Coco","Ev tekstili perakendesi","A","https://www.madamecoco.com"],
+      ["English Home","Ev yaşam perakendesi","A","https://www.englishhome.com"],
+      ["Karaca","Mutfak / ev eşyası perakendesi","A","https://www.karaca.com"],
+      ["Schafer","Mutfak / ev eşyası perakendesi","B","https://www.schafer.com.tr"],
+      ["Jumbo","Mutfak / ev eşyası perakendesi","B","https://www.jumbo.com.tr"],
+      ["Paşabahçe Mağazaları","Ev eşyası perakendesi","B","https://www.pasabahcemagazalari.com"],
+      ["İstikbal","Mobilya perakendesi","A","https://www.istikbal.com.tr"],
+      ["Bellona","Mobilya perakendesi","A","https://www.bellona.com.tr"],
+      ["Doğtaş","Mobilya perakendesi","B","https://www.dogtas.com"],
+      ["Enza Home","Mobilya perakendesi","B","https://www.enzahome.com.tr"],
+      ["Kelebek Mobilya","Mobilya perakendesi","B","https://www.kelebek.com"],
+      ["Yataş Bedding","Yatak / ev tekstili perakendesi","B","https://www.yatasbedding.com.tr"],
+      ["Evkur","Dayanıklı tüketim perakendesi","A","https://www.evkur.com.tr"],
+      ["Aytemiz","Akaryakıt istasyonu / market","A","https://www.aytemiz.com.tr"],
+      ["Alpet","Akaryakıt istasyonu / market","A","https://www.alpet.com.tr"],
+      ["Kadoil","Akaryakıt istasyonu / market","A","https://www.kadoil.com.tr"],
+      ["Mepet","Akaryakıt istasyonu / market","A","https://www.mepet.com.tr"],
+      ["Turkuaz Petrol","Akaryakıt istasyonu / market","B","https://www.turkuazpetrol.com.tr"],
+      ["LastikPark","Oto servis / lastik","A","https://www.lastikpark.com.tr"],
+      ["Euromaster Türkiye","Oto servis / lastik","A","https://www.euromaster.com.tr"],
+      ["Otopratik","Oto servis / bakım","A","https://www.otopratik.com.tr"],
+      ["Bosch Car Service Türkiye","Oto servis / bakım","A","https://www.boschcarservice.com/tr/tr"],
+      ["Pilot Garage","Oto ekspertiz / servis","B","https://www.pilotgarage.com"],
+      ["Anemon Hotels","Otel / konaklama","B","https://www.anemonhotels.com"],
+      ["Elite World Hotels","Otel / konaklama","A","https://www.eliteworldhotels.com.tr"],
+      ["The Green Park Hotels","Otel / konaklama","B","https://www.thegreenpark.com"],
+      ["Richmond Hotels","Otel / konaklama","B","https://www.richmondhotels.com.tr"],
+      ["NG Hotels","Otel / konaklama","A","https://www.nghotels.com.tr"],
+      ["Dedeman Hotels","Otel / konaklama","A","https://www.dedeman.com"],
+      ["Kırçiçeği Restaurant","Restoran zinciri","B","https://www.kircicegi.com.tr"],
+      ["Sampi","Restoran / pide","B","https://www.sampi.com.tr"],
+      ["Pasaport Pizza","Restoran / pizza","B","https://www.pasaportpizza.com"],
+      ["Terra Pizza","Restoran / pizza","A","https://www.terrapizza.com.tr"],
+      ["Little Caesars Türkiye","Restoran / pizza","A","https://www.littlecaesars.com.tr"],
+      ["Popeyes Türkiye","Restoran / hızlı servis","A","https://www.popeyes.com.tr"],
+      ["Arby's Türkiye","Restoran / hızlı servis","A","https://www.arbys.com.tr"],
+      ["Sbarro Türkiye","Restoran / pizza","B","https://www.sbarro.com.tr"],
+      ["Burger King Türkiye","Restoran / hızlı servis","A","https://www.burgerking.com.tr"],
+      ["KFC Türkiye","Restoran / hızlı servis","A","https://www.kfc.com.tr"]
+    ];
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const beforeCount = await client.query('SELECT COUNT(*)::int AS count FROM companies');
+      await client.query('DELETE FROM companies');
+      for (const [name, sector, score, website] of posMerchantSeed) {
+        await client.query(
+          `INSERT INTO companies
+             (name, segment, sector, payment_evidence, score, status, contact_name, source_url, is_demo)
+           VALUES ($1, 'B2B', $2, $3, $4, 'Yeni aday', NULL, $5, FALSE)`,
+          [name, sector, 'Fiziksel satış noktası/şube ağı nedeniyle POS potansiyeli yüksek; gerçek işlem hacmi ayrıca doğrulanmalı.', score, website]
+        );
+      }
+      await client.query(
+        'INSERT INTO company_seed_migrations (version) VALUES ($1)',
+        [posSeedVersion]
       );
-      realCompanySeedInserted += inserted.rowCount;
+      await client.query('COMMIT');
+      console.log(`POS odaklı firma havuzu yenilendi: ${beforeCount.rows[0].count} eski kayıt silindi, ${posMerchantSeed.length} yeni aday eklendi.`);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    if (realCompanySeedInserted) console.log(`Real company seed inserted: ${realCompanySeedInserted}`);
+  }
+
 }
 
 
