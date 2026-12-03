@@ -116,10 +116,12 @@ function setPage(page) {
   document.getElementById(page+'-page')?.classList.remove('hidden');
   document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
   document.getElementById('crumb').textContent=page==='discovery'?'Firma Keşif':page==='companies'?'Firma Havuzu':page==='contacts'?'Yetkili Kişiler':'Genel Bakış';
-  if(page==='companies') loadCompanies();\n  if(page==='contacts') { checkLusha(); loadSavedContacts(); }
+  if(page==='companies') loadCompanies();
+  if(page==='contacts') { checkLusha(); loadSavedContacts(); }
   if(page==='dashboard') loadDashboard();
 }
-document.getElementById('logout-button').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST',body:'{}'}).catch(()=>{});window.location.reload();});\ndocument.querySelectorAll('nav button[data-page]').forEach(button=>button.addEventListener('click',()=>setPage(button.dataset.page)));
+document.getElementById('logout-button').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST',body:'{}'}).catch(()=>{});window.location.reload();});
+document.querySelectorAll('nav button[data-page]').forEach(button=>button.addEventListener('click',()=>setPage(button.dataset.page)));
 
 async function api(url, options={}) {
   const response=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
@@ -234,7 +236,8 @@ document.getElementById('reveal-selected').addEventListener('click',async()=>{
   } catch(err) { showMessage('lusha-search-message',err.message,true); }
   finally { button.disabled=false; button.textContent='Seçilenlerin e-postasını aç'; }
 });
-\nasync function initialize() {
+
+async function initialize() {
   try {
     await api('/api/health');
     document.getElementById('db-status').textContent='● POSTGRESQL BAĞLI　　PA';
