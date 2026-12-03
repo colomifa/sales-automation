@@ -14,7 +14,7 @@ app.innerHTML = `
     <button data-page="dashboard">▦　Genel Bakış</button>
     <button data-page="discovery" class="active">⌕　Firma Keşif</button>
     <button data-page="companies">▤　Firma Havuzu</button>
-    <button data-page="contacts">♙　Yetkili Kişiler</button>
+    <button data-page="contacts">♙　Yetkili Kişiler</button>\n    <button data-page="team">♧　Ekip Üyeleri</button>
     <button data-page="approvals" disabled>☑　Onay Kuyruğu</button>
   </nav>
   <footer>●　<b>Güvenli CRM</b><small><button id="logout-button" class="logout-link">Oturumu kapat</button></small></footer>
@@ -99,6 +99,19 @@ app.innerHTML = `
       <div class="table-wrap"><table><thead><tr><th>KİŞİ</th><th>ÜNVAN</th><th>FİRMA</th><th>E-POSTA</th><th>TELEFON</th></tr></thead><tbody id="saved-contact-rows"><tr><td colspan="5">Yükleniyor...</td></tr></tbody></table></div>
     </article>
   </section>
+
+  <section id="team-page" class="page hidden">
+    <div class="eyebrow">ERİŞİM YÖNETİMİ</div><h1>Ekip Üyeleri</h1>
+    <p>Şirket ekibine e-posta gerektirmeyen, kişiye özel kullanıcı adı ve şifre tanımla.</p>
+    <article><h3>Yeni ekip üyesi ekle</h3>
+      <form id="team-form" class="stack">
+        <label>Kullanıcı adı<input name="username" required minlength="3" maxlength="32" placeholder="ornek: ayse.yilmaz"></label>
+        <label>Geçici şifre<input name="password" type="password" required minlength="12" placeholder="En az 12 karakter"></label>
+        <button type="submit" class="primary">Ekip üyesi oluştur</button><div id="team-message" class="form-message"></div>
+      </form>
+    </article>
+    <article class="tablecard"><h3>Mevcut kullanıcılar</h3><div class="table-wrap"><table><thead><tr><th>KULLANICI</th><th>ROL</th><th>DURUM</th><th>OLUŞTURULMA</th></tr></thead><tbody id="team-rows"><tr><td colspan="4">Yükleniyor...</td></tr></tbody></table></div></article>
+  </section>
 </main>`;
 
 function esc(value) {
@@ -115,9 +128,9 @@ function setPage(page) {
   document.querySelectorAll('.page').forEach(el=>el.classList.add('hidden'));
   document.getElementById(page+'-page')?.classList.remove('hidden');
   document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
-  document.getElementById('crumb').textContent=page==='discovery'?'Firma Keşif':page==='companies'?'Firma Havuzu':page==='contacts'?'Yetkili Kişiler':'Genel Bakış';
+  document.getElementById('crumb').textContent=page==='discovery'?'Firma Keşif':page==='companies'?'Firma Havuzu':page==='contacts'?'Yetkili Kişiler':page==='team'?'Ekip Üyeleri':'Genel Bakış';
   if(page==='companies') loadCompanies();
-  if(page==='contacts') { checkLusha(); loadSavedContacts(); }
+  if(page==='contacts') { checkLusha(); loadSavedContacts(); }\n  if(page==='team') loadTeam();
   if(page==='dashboard') loadDashboard();
 }
 document.getElementById('logout-button').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST',body:'{}'}).catch(()=>{});window.location.reload();});
@@ -237,7 +250,22 @@ document.getElementById('reveal-selected').addEventListener('click',async()=>{
   finally { button.disabled=false; button.textContent='Seçilenlerin e-postasını aç'; }
 });
 
-async function initialize() {
+
+async function loadTeam() {
+  try {
+    const data=await api('/api/users');
+    document.getElementById('team-rows').innerHTML=(data.users||[]).map(u=>'<tr><td><b>'+esc(u.username)+'</b></td><td>'+esc(u.role==='admin'?'Yönetici':'Ekip üyesi')+'</td><td>'+esc(u.active?'Aktif':'Pasif')+'</td><td>'+new Date(u.created_at).toLocaleDateString('tr-TR')+'</td></tr>').join('');
+  } catch(e) { document.getElementById('team-rows').innerHTML='<tr><td colspan="4">'+esc(e.message)+'</td></tr>'; }
+}
+document.getElementById('team-form').addEventListener('submit',async e=>{
+  e.preventDefault(); const body=Object.fromEntries(new FormData(e.currentTarget).entries());
+  try {
+    await api('/api/users',{method:'POST',body:JSON.stringify(body)});
+    e.currentTarget.reset(); showMessage('team-message','Ekip üyesi oluşturuldu. Giriş bilgilerini güvenli şekilde kendisine ilet.');
+    await loadTeam();
+  } catch(err) { showMessage('team-message',err.message,true); }
+});
+\nasync function initialize() {
   try {
     await api('/api/health');
     document.getElementById('db-status').textContent='● POSTGRESQL BAĞLI　　PA';
