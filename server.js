@@ -114,6 +114,9 @@ async function initializeDatabase() {
 CREATE TABLE IF NOT EXISTS discovery_candidates (id BIGSERIAL PRIMARY KEY, company_name TEXT NOT NULL, segment TEXT NOT NULL CHECK (segment IN ('B2B','E-ticaret')), website TEXT, sector TEXT NOT NULL DEFAULT '', payment_evidence TEXT NOT NULL DEFAULT '', source_url TEXT, evidence_note TEXT NOT NULL DEFAULT '', fit_score TEXT NOT NULL DEFAULT 'C' CHECK (fit_score IN ('A','B','C')), review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','approved','rejected','duplicate')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS discovered_companies (id BIGSERIAL PRIMARY KEY, lusha_id TEXT UNIQUE, name TEXT NOT NULL, domain TEXT, industry TEXT, employee_count TEXT, city TEXT, country TEXT, search_sector TEXT NOT NULL, raw_data JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS discovered_companies_sector_idx ON discovered_companies (search_sector, created_at DESC);
+ALTER TABLE discovered_companies ADD COLUMN IF NOT EXISTS source_url TEXT;
+ALTER TABLE discovered_companies ADD COLUMN IF NOT EXISTS lusha_status TEXT NOT NULL DEFAULT 'unchecked';
+ALTER TABLE discovered_companies ADD COLUMN IF NOT EXISTS lusha_checked_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS discovery_candidates_created_idx ON discovery_candidates (created_at DESC);
 CREATE INDEX IF NOT EXISTS discovery_candidates_status_idx ON discovery_candidates (review_status);`);
 
@@ -306,66 +309,74 @@ app.post('/api/companies', async (req, res) => {
 
 
 app.post('/api/discovery/search', async (req, res) => {
-  const sector=String(req.body?.sector||'').trim();
-  const country=String(req.body?.country||'Turkey').trim();
   const limit=Math.min(100,Math.max(10,Number(req.body?.limit)||50));
-  if(!sector || sector.length>100 || !country || country.length>80) return res.status(400).json({error:'Sektör ve ülke seçimi geçerli olmalıdır.'});
-  if(!process.env.LUSHA_API_KEY) return res.status(503).json({error:'Lusha API anahtarı sunucuda tanımlı değil. Railway LUSHA_API_KEY değişkenini kontrol edin.'});
+  const sparql=`SELECT ?company ?companyLabel ?website ?description WHERE {
+    ?company wdt:P17 wd:Q43; wdt:P31/wdt:P279* wd:Q783794; wdt:P856 ?website.
+    OPTIONAL { ?company schema:description ?description. FILTER(LANG(?description)="tr" || LANG(?description)="en") }
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "tr,en". }
+  } LIMIT ${limit}`;
   try {
-    // Lusha company prospecting accepts structured company filters; searchText is not a free-text industry/country field.
-    const requestBody={
-      pagination:{page:0,size:limit},
-      filters:{companies:{include:{
-        keywords:[sector],
-        locations:[{country}]
-      }}},
-      options:{includePartialProfiles:true}
-    };
+    const response=await fetch('https://query.wikidata.org/sparql?query='+encodeURIComponent(sparql),{
+      headers:{'Accept':'application/sparql-results+json','User-Agent':'SatisCRMCompanyDiscovery/1.0'},
+      signal:AbortSignal.timeout(25000)
+    });
+    if(!response.ok) return res.status(502).json({error:'Açık şirket veri kaynağı şu anda yanıt vermiyor. Biraz sonra tekrar deneyin.'});
+    const data=await response.json();
+    const bindings=data.results?.bindings||[];
+    let saved=0;
+    for(const row of bindings){
+      const name=row.companyLabel?.value?.trim(), website=row.website?.value?.trim();
+      if(!name||!website) continue;
+      const domain=website.replace(/^https?:\/\//i,'').replace(/^www\./i,'').split('/')[0].toLowerCase();
+      if(!domain||domain.length>253) continue;
+      const sourceUrl=row.company?.value||null, description=row.description?.value||'';
+      const exists=await pool.query('SELECT id FROM discovered_companies WHERE lower(domain)=lower($1) OR lower(name)=lower($2) LIMIT 1',[domain,name]);
+      if(exists.rowCount){
+        await pool.query("UPDATE discovered_companies SET source_url=COALESCE(source_url,$2),updated_at=NOW() WHERE id=$1",[exists.rows[0].id,sourceUrl]);
+        continue;
+      }
+      await pool.query(`INSERT INTO discovered_companies (name,domain,industry,employee_count,city,country,search_sector,raw_data,source_url,lusha_status,updated_at)
+        VALUES ($1,$2,$3,NULL,NULL,'Türkiye','Karışık',$4,$5,'unchecked',NOW())`,
+        [name,domain,description,JSON.stringify(row),sourceUrl]);
+      saved++;
+    }
+    const {rows}=await pool.query("SELECT COUNT(*)::int AS count FROM discovered_companies WHERE search_sector='Karışık'");
+    res.json({count:saved,total:rows[0].count,source:'Wikidata açık şirket kayıtları',lushaCredits:0});
+  } catch(error){console.error('Open company discovery failed:',error.message);res.status(502).json({error:'Açık şirket kayıtları alınamadı. Kaynak bağlantısını kontrol edip tekrar deneyin.'});}
+});
+app.post('/api/discovery/companies/:id/lusha-check', async (req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0) return res.status(400).json({error:'Geçersiz firma kaydı.'});
+  if(!process.env.LUSHA_API_KEY) return res.status(503).json({error:'Lusha API anahtarı tanımlı değil.'});
+  try{
+    const found=await pool.query('SELECT id,name,domain FROM discovered_companies WHERE id=$1',[id]);
+    if(!found.rowCount) return res.status(404).json({error:'Firma bulunamadı.'});
+    const company=found.rows[0];
+    if(!company.domain){
+      await pool.query("UPDATE discovered_companies SET lusha_status='not_checkable',lusha_checked_at=NOW() WHERE id=$1",[id]);
+      return res.json({status:'not_checkable',message:'Firmanın web alan adı bulunmadığı için Lusha kontrolü yapılamadı.'});
+    }
     const response=await fetch('https://api.lusha.com/v3/companies/prospecting',{
-      method:'POST',
-      headers:{'api_key':process.env.LUSHA_API_KEY,'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify(requestBody)
+      method:'POST',headers:{'api_key':process.env.LUSHA_API_KEY,'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({pagination:{page:0,size:10},filters:{companies:{include:{domains:[company.domain]}}},options:{includePartialProfiles:true}})
     });
     const data=await response.json().catch(()=>({}));
     if(!response.ok){
-      console.error('Lusha company discovery error:',response.status,JSON.stringify(data).slice(0,1600));
-      const detail=Array.isArray(data.errors)?data.errors.join(' · '):'';
-      const message=data.message||data.error||detail;
-      const friendly=response.status===401?'Lusha API anahtarı geçersiz veya eksik.':
-        response.status===402?'Lusha firma araması için yeterli API kredisi yok.':
-        response.status===403?'Lusha hesabında Companies Prospecting API yetkisi açık değil veya plan bu özelliği desteklemiyor.':
-        response.status===429?'Lusha istek limiti aşıldı. Biraz sonra tekrar deneyin.':
-        message||'Lusha firma araması başarısız oldu.';
-      return res.status(response.status===401||response.status===402||response.status===403?502:response.status).json({error:friendly,providerStatus:response.status,details:detail||undefined});
+      const msg=response.status===401?'Lusha API anahtarı geçersiz.':response.status===403?'Lusha Companies Prospecting yetkisi bulunmuyor.':response.status===402?'Lusha kontrolü için kredi yetersiz.':(data.message||'Lusha kontrolü başarısız.');
+      return res.status([401,402,403].includes(response.status)?502:response.status).json({error:msg,providerStatus:response.status});
     }
-    const results=Array.isArray(data.results)?data.results:
-      Array.isArray(data.data?.results)?data.data.results:
-      Array.isArray(data.companies)?data.companies:
-      Array.isArray(data.data)?data.data:[];
-    let saved=0;
-    for(const item of results){
-      const id=item.id??item.companyId??item.lushaId??null;
-      const name=item.name||item.companyName||item.company?.name;
-      if(!name) continue;
-      const domain=String(item.domain||item.companyDomain||item.company?.domain||'').toLowerCase().replace(/^https?:\/\//,'').replace(/^www\./,'').split('/')[0]||null;
-      const industry=item.industry||item.mainIndustry||item.company?.industry||sector;
-      const employeeCount=item.employeeCount?.exact??item.employeeCount?.min??item.employeeCount??item.employees??null;
-      const city=item.location?.city||item.city||item.company?.city||null;
-      const resultCountry=item.location?.country||item.country||item.company?.country||country;
-      await pool.query(`INSERT INTO discovered_companies (lusha_id,name,domain,industry,employee_count,city,country,search_sector,raw_data,updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
-        ON CONFLICT (lusha_id) DO UPDATE SET name=EXCLUDED.name,domain=COALESCE(EXCLUDED.domain,discovered_companies.domain),industry=COALESCE(EXCLUDED.industry,discovered_companies.industry),employee_count=COALESCE(EXCLUDED.employee_count,discovered_companies.employee_count),city=COALESCE(EXCLUDED.city,discovered_companies.city),country=COALESCE(EXCLUDED.country,discovered_companies.country),search_sector=EXCLUDED.search_sector,raw_data=EXCLUDED.raw_data,updated_at=NOW()`,
-        [id?String(id):null,name,domain,industry,employeeCount===null?null:String(employeeCount),city,resultCountry,sector,JSON.stringify(item)]);
-      saved++;
-    }
-    const billing=data.billing||data.data?.billing||null;
-    await pool.query('INSERT INTO lusha_audit (user_id,action,credits,details) VALUES ($1,$2,$3,$4)',[req.user.id,'company_prospecting',Number(billing?.creditsCharged||0),JSON.stringify({sector,country,count:results.length,saved})]).catch(()=>{});
-    res.json({count:saved,total:data.pagination?.total??data.data?.pagination?.total??saved,billing,pagination:data.pagination||data.data?.pagination||null});
-  } catch(error){console.error('Company discovery failed:',error.message);res.status(502).json({error:'Lusha firma keşif servisine ulaşılamadı. Sunucu bağlantı kayıtlarını kontrol edin.'});}
+    const results=Array.isArray(data.results)?data.results:Array.isArray(data.data?.results)?data.data.results:[];
+    const match=results.find(x=>String(x.domain||x.companyDomain||'').toLowerCase().replace(/^www\./,'')===company.domain)||results[0];
+    const lushaId=match?.id||match?.companyId||null, state=match?'found':'not_found';
+    await pool.query('UPDATE discovered_companies SET lusha_id=$1,lusha_status=$2,lusha_checked_at=NOW(),raw_data=raw_data || $3::jsonb,updated_at=NOW() WHERE id=$4',
+      [lushaId?String(lushaId):null,state,JSON.stringify({lushaCheck:match||null}),id]);
+    await pool.query('INSERT INTO lusha_audit (user_id,action,credits,details) VALUES ($1,$2,$3,$4)',[req.user.id,'company_match_check',Number(data.billing?.creditsCharged||0),JSON.stringify({companyId:id,domain:company.domain,found:Boolean(match)})]).catch(()=>{});
+    res.json({status:state,credits:Number(data.billing?.creditsCharged||0)});
+  }catch(error){console.error('Lusha company match failed:',error.message);res.status(502).json({error:'Lusha kontrol servisine ulaşılamadı.'});}
 });
 app.get('/api/discovery/companies', async (_req,res)=>{
   try {
-    const {rows}=await pool.query('SELECT id,lusha_id,name,domain,industry,employee_count,city,country,search_sector,created_at FROM discovered_companies ORDER BY updated_at DESC,id DESC LIMIT 500');
+    const {rows}=await pool.query('SELECT id,lusha_id,name,domain,industry,employee_count,city,country,search_sector,source_url,lusha_status,lusha_checked_at,created_at FROM discovered_companies ORDER BY updated_at DESC,id DESC LIMIT 500');
     res.json({companies:rows});
   } catch(error){console.error(error);res.status(500).json({error:'Keşfedilen firmalar alınamadı.'});}
 });
