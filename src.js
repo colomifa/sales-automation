@@ -232,7 +232,7 @@ document.getElementById('reveal-selected').addEventListener('click',async()=>{
   try {
     const data=await api('/api/lusha/reveal',{method:'POST',body:JSON.stringify({ids,reveal:['emails']})});
     document.getElementById('lusha-billing').textContent='Açılan kişi: '+data.saved+' · Kullanılan kredi: '+(data.billing?.creditsCharged??'Lusha yanıtında belirtilmedi');
-    showMessage('lusha-search-message',data.saved+' kişi CRM\\'e kaydedildi.'); await loadSavedContacts();
+    showMessage('lusha-search-message',data.saved+' kişi CRM\'e kaydedildi.'); await loadSavedContacts();
   } catch(err) { showMessage('lusha-search-message',err.message,true); }
   finally { button.disabled=false; button.textContent='Seçilenlerin e-postasını aç'; }
 });
