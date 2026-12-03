@@ -86,7 +86,8 @@ function esc(value) {
 }
 function safeUrl(value) {
   try { const url = new URL(String(value)); return ['http:', 'https:'].includes(url.protocol) ? url.href : ''; } catch { return ''; }
-}\nfunction showMessage(id, text, isError=false) {
+}
+function showMessage(id, text, isError=false) {
   const el=document.getElementById(id); el.textContent=text; el.className='form-message '+(isError?'error':'success');
 }
 function setPage(page) {
