@@ -25,3 +25,13 @@ td a{color:#167eaa;text-decoration:none}
 .job-row small,.muted{font-size:10px;color:#8793a3;margin-top:5px}
 .status-pill{background:#fff4dc;color:#946719;border-radius:20px;padding:6px 9px;font-size:9px;white-space:nowrap}
 @media(max-width:900px){.discovery-grid{grid-template-columns:1fr}.table-heading{align-items:flex-start}.job-row{align-items:flex-start;flex-direction:column}}
+
+#login-screen{position:fixed;inset:0;z-index:1000;background:#f3f6f9;display:grid;place-items:center;padding:20px}
+#login-form{width:min(420px,100%);background:#fff;border:1px solid #e5eaf0;border-radius:16px;padding:34px;box-shadow:0 20px 60px #17243a12;display:flex;flex-direction:column;gap:13px}
+#login-form h1{margin:4px 0;font-size:25px}#login-form p{margin:0 0 8px;color:#8290a2;font-size:12px}
+#login-form label{display:flex;flex-direction:column;gap:7px;font-size:11px;color:#536176;font-weight:600}
+#login-form input{border:1px solid #dfe5ec;border-radius:8px;padding:12px;font-size:13px}
+.login-brand{font-size:13px;letter-spacing:3px;color:#159b71;font-weight:800}
+.logout-link{background:none;border:0;color:#a9b8c9;cursor:pointer;font-size:10px;padding:0}
+#lusha-rows input{accent-color:#159b71;width:16px;height:16px}
+#reveal-selected:disabled{opacity:.45;cursor:not-allowed}
