@@ -32,3 +32,14 @@ npm start
 ## Güvenlik ve kapsam
 
 Görünen örnek firmalar kurgusaldır. Gerçek firma keşfi, kaynak/kanıt doğrulaması, karar verici araştırması ve kullanıcı kimlik doğrulaması sonraki geliştirme adımlarıdır. E-posta ve WhatsApp gönderimi devre dışıdır; kullanıcı onayı ve ilgili izin/ret kontrolleri olmadan gönderim yapılmamalıdır. API şu an dahili uygulama prototipi içindir; internete açılmadan önce kimlik doğrulama, yetkilendirme, hız sınırlama ve denetim kaydı eklenmelidir.
+
+
+## Firma keşif modülü (ilk sürüm)
+
+- Keşif planları PostgreSQL'e kaydedilir: `GET/POST /api/discovery/jobs`.
+- Aday firmalar kaynak URL'si, ödeme kanıtı notu ve A/B/C puanıyla kaydedilir: `GET/POST /api/discovery/candidates`.
+- Bekleyen aday, kullanıcı onayıyla CRM'e aktarılır: `POST /api/discovery/candidates/:id/approve`.
+- Aday reddedilebilir: `POST /api/discovery/candidates/:id/reject`.
+- Aynı isimli firma CRM'de varsa ikinci kez eklenmez.
+
+**Şeffaflık:** Harici internet arama sağlayıcısı henüz bağlanmadı. Bu sürüm otomatik web taraması yaptığını iddia etmez; keşif planı, aday girişi ve insan inceleme kuyruğu işlevlerini sağlar. Otomatik keşif için ayrıca bir arama/veri kaynağı sağlayıcısı ve onun API erişimi yapılandırılmalıdır.
