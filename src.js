@@ -170,7 +170,7 @@ function renderCompanies() {
   const q=document.getElementById('company-q').value.toLocaleLowerCase('tr');
   const seg=document.getElementById('company-seg').value;
   const rows=companies.filter(x=>(x.name+x.sector).toLocaleLowerCase('tr').includes(q)&&(!seg||x.segment===seg));
-  document.getElementById('company-rows').innerHTML=rows.length?rows.map(x=>`<tr><td><b>${esc(x.name)}</b><small>${x.is_demo?'Demo kayıt':''}</small></td><td>${esc(x.segment)}</td><td>${esc(x.payment)}</td><td>${esc(x.score)}</td><td>${esc(x.status)}</td></tr>`).join(''):'<tr><td colspan="5">Firma kaydı bulunamadı.</td></tr>';
+  document.getElementById('company-rows').innerHTML=rows.length?rows.map(x=>`<tr class="company-row"><td data-label="Firma"><b>${esc(x.name)}</b><small>${x.is_demo?'Demo kayıt':''}</small></td><td data-label="Segment">${esc(x.segment)}</td><td data-label="Ödeme tespiti">${esc(x.payment)}</td><td data-label="Puan">${esc(x.score)}</td><td data-label="Durum">${esc(x.status)}</td></tr>`).join(''):'<tr><td colspan="5">Firma kaydı bulunamadı.</td></tr>';
 }
 document.getElementById('company-q').addEventListener('input',renderCompanies);
 document.getElementById('company-seg').addEventListener('change',renderCompanies);
