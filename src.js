@@ -46,7 +46,7 @@ const renderLists = () => {
   shell(content);
   app.querySelector('#import').onclick=importFile;
   app.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{
-    const l=lists.find(x=>x.id===Number(b.dataset.open));
+    const l=lists.find(x=>String(x.id)===String(b.dataset.open));
     if(!l)return notify('Liste bulunamadı. Sayfayı yenileyip tekrar deneyin.');
     b.disabled=true;
     try{
