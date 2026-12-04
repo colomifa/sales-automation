@@ -76,242 +76,95 @@ async function authGuard(req, res, next) {
 
 
 async function initializeDatabase() {
+  // Keep startup migration small and idempotent. Legacy CRM tables are deliberately
+  // retained; switching the UI must never delete existing business data or users.
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS app_users (id BIGSERIAL PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')), active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-    CREATE TABLE IF NOT EXISTS app_sessions (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-    CREATE INDEX IF NOT EXISTS app_sessions_expiry_idx ON app_sessions(expires_at);
-    CREATE TABLE IF NOT EXISTS crm_contacts (id BIGSERIAL PRIMARY KEY, lusha_id TEXT NOT NULL UNIQUE, company_name TEXT, full_name TEXT, job_title TEXT, department TEXT, email TEXT, phone TEXT, linkedin_url TEXT, raw_data JSONB NOT NULL DEFAULT '{}'::jsonb, revealed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-    CREATE TABLE IF NOT EXISTS lusha_audit (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES app_users(id), action TEXT NOT NULL, lusha_contact_id TEXT, credits INTEGER, details JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-  `);
-  const userCount = await pool.query('SELECT COUNT(*)::int AS count FROM app_users');
-  if (userCount.rows[0].count === 0) {
-    if (!process.env.APP_ADMIN_USERNAME || !process.env.APP_ADMIN_PASSWORD || !process.env.SESSION_SECRET) throw new Error('APP_ADMIN_USERNAME, APP_ADMIN_PASSWORD ve SESSION_SECRET tanımlanmalıdır.');
-    const passwordHash = await hashPassword(process.env.APP_ADMIN_PASSWORD);
-    await pool.query("INSERT INTO app_users (username, password_hash, role) VALUES ($1,$2,'admin')", [process.env.APP_ADMIN_USERNAME, passwordHash]);
-  } else if (process.env.APP_ADMIN_USERNAME && process.env.APP_ADMIN_PASSWORD) {
-    const passwordHash = await hashPassword(process.env.APP_ADMIN_PASSWORD);
-    await pool.query("UPDATE app_users SET password_hash = $1 WHERE lower(username) = lower($2) AND role = 'admin'", [passwordHash, process.env.APP_ADMIN_USERNAME]);
-  }
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS companies (
+    CREATE TABLE IF NOT EXISTS app_users (
       id BIGSERIAL PRIMARY KEY,
-      name TEXT NOT NULL,
-      segment TEXT NOT NULL CHECK (segment IN ('B2B', 'E-ticaret')),
-      sector TEXT NOT NULL DEFAULT '',
-      payment_evidence TEXT NOT NULL DEFAULT 'Araştırılacak',
-      score TEXT NOT NULL DEFAULT 'C' CHECK (score IN ('A', 'B', 'C')),
-      status TEXT NOT NULL DEFAULT 'Araştırılıyor',
-      contact_name TEXT,
-      source_url TEXT,
-      is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')),
+      active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    CREATE INDEX IF NOT EXISTS companies_created_at_idx ON companies (created_at DESC);
-    CREATE INDEX IF NOT EXISTS companies_name_idx ON companies (name);
-  `);
-
-  await pool.query(`CREATE TABLE IF NOT EXISTS discovery_jobs (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, target_segment TEXT NOT NULL CHECK (target_segment IN ('both','B2B','E-ticaret')), daily_target INTEGER NOT NULL DEFAULT 100 CHECK (daily_target BETWEEN 1 AND 1000), status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','queued','running','paused','completed')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-CREATE TABLE IF NOT EXISTS discovery_candidates (id BIGSERIAL PRIMARY KEY, company_name TEXT NOT NULL, segment TEXT NOT NULL CHECK (segment IN ('B2B','E-ticaret')), website TEXT, sector TEXT NOT NULL DEFAULT '', payment_evidence TEXT NOT NULL DEFAULT '', source_url TEXT, evidence_note TEXT NOT NULL DEFAULT '', fit_score TEXT NOT NULL DEFAULT 'C' CHECK (fit_score IN ('A','B','C')), review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','approved','rejected','duplicate')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-CREATE TABLE IF NOT EXISTS discovered_companies (id BIGSERIAL PRIMARY KEY, lusha_id TEXT UNIQUE, name TEXT NOT NULL, domain TEXT, industry TEXT, employee_count TEXT, city TEXT, country TEXT, search_sector TEXT NOT NULL, raw_data JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-CREATE INDEX IF NOT EXISTS discovered_companies_sector_idx ON discovered_companies (search_sector, created_at DESC);
-ALTER TABLE discovered_companies ADD COLUMN IF NOT EXISTS source_url TEXT;
-ALTER TABLE discovered_companies ADD COLUMN IF NOT EXISTS lusha_status TEXT NOT NULL DEFAULT 'unchecked';
-ALTER TABLE discovered_companies ADD COLUMN IF NOT EXISTS lusha_checked_at TIMESTAMPTZ;
-CREATE INDEX IF NOT EXISTS discovery_candidates_created_idx ON discovery_candidates (created_at DESC);
-CREATE INDEX IF NOT EXISTS discovery_candidates_status_idx ON discovery_candidates (review_status);`);
-
-  const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM companies');
-  if (rows[0].count === 0) {
-    await pool.query(`
-      INSERT INTO companies (name, segment, sector, payment_evidence, score, status, contact_name, is_demo)
-      VALUES
-        ('Demo Endüstri A.Ş.', 'B2B', 'Endüstriyel ürünler', 'Kartla tahsilat — demo veri', 'A', 'İnceleme bekliyor', 'Örnek Finans Müdürü', TRUE),
-        ('Örnek Ev & Yaşam', 'E-ticaret', 'Ev / yaşam', 'Sanal POS — demo veri', 'B', 'Taslak hazır', 'Örnek E-ticaret Yöneticisi', TRUE),
-        ('Test Toptan Market', 'B2B', 'Toptan ticaret', 'Araştırılacak', 'C', 'Araştırılıyor', NULL, TRUE)
-    `);
-  }
-
-
-
-
-  // BT ve e-ticaret odaklı firma havuzu. Gerçek ödeme hacmi kamuya açık değilse tahmin gibi sunulmaz.
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS company_seed_migrations (
+    CREATE TABLE IF NOT EXISTS app_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS app_sessions_expiry_idx ON app_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS crm_migrations (
       version INTEGER PRIMARY KEY,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
+    );
+    CREATE TABLE IF NOT EXISTS contact_lists (
+      id BIGSERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      source_filename TEXT NOT NULL DEFAULT '',
+      imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      total_rows INTEGER NOT NULL DEFAULT 0,
+      created_by BIGINT REFERENCES app_users(id) ON DELETE SET NULL
+    );
+    CREATE TABLE IF NOT EXISTS list_contacts (
+      id BIGSERIAL PRIMARY KEY,
+      list_id BIGINT NOT NULL REFERENCES contact_lists(id) ON DELETE CASCADE,
+      first_name TEXT NOT NULL DEFAULT '',
+      last_name TEXT NOT NULL DEFAULT '',
+      company TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+      opted_out BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS list_contacts_list_idx ON list_contacts(list_id);
+    CREATE TABLE IF NOT EXISTS message_templates (
+      id BIGSERIAL PRIMARY KEY,
+      channel TEXT NOT NULL CHECK(channel IN ('email','whatsapp')),
+      name TEXT NOT NULL,
+      subject TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS message_send_logs (
+      id BIGSERIAL PRIMARY KEY,
+      list_id BIGINT REFERENCES contact_lists(id) ON DELETE SET NULL,
+      contact_id BIGINT REFERENCES list_contacts(id) ON DELETE SET NULL,
+      template_id BIGINT REFERENCES message_templates(id) ON DELETE SET NULL,
+      channel TEXT NOT NULL,
+      status TEXT NOT NULL,
+      recipient TEXT NOT NULL DEFAULT '',
+      error TEXT NOT NULL DEFAULT '',
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT ''
+    );
   `);
-  const targetSeedVersion = 3;
-  const migrationDone = await pool.query(
-    'SELECT 1 FROM company_seed_migrations WHERE version = $1',
-    [targetSeedVersion]
-  );
-  if (migrationDone.rowCount === 0) {
-    const digitalBusinessSeed = [
-      ["Modanisa","E-ticaret / moda","A","https://www.modanisa.com"],
-      ["Avansas","E-ticaret / ofis ve işyeri ürünleri","A","https://www.avansas.com"],
-      ["Kitapyurdu","E-ticaret / kitap","A","https://www.kitapyurdu.com"],
-      ["BKM Kitap","E-ticaret / kitap","A","https://www.bkmkitap.com"],
-      ["Kitapseç","E-ticaret / kitap ve kırtasiye","B","https://www.kitapsec.com"],
-      ["İdefix","E-ticaret / çok kategorili","A","https://www.idefix.com"],
-      ["D&R Online","E-ticaret / kitap ve eğlence","A","https://www.dr.com.tr"],
-      ["Pandora","E-ticaret / kitap ve kırtasiye","B","https://www.pandora.com.tr"],
-      ["İncehesap","E-ticaret / teknoloji","A","https://www.incehesap.com"],
-      ["İtopya","E-ticaret / bilgisayar ve gaming","A","https://www.itopya.com"],
-      ["Gaming.Gen.TR","E-ticaret / bilgisayar ve gaming","A","https://www.gaming.gen.tr"],
-      ["Sinerji Bilgisayar","E-ticaret / teknoloji","B","https://www.sinerji.gen.tr"],
-      ["Ebrar Bilgisayar","E-ticaret / teknoloji","B","https://www.ebrarbilgisayar.com"],
-      ["Teknobiyotik","E-ticaret / teknoloji","B","https://www.teknobiyotik.com"],
-      ["Robotistan","E-ticaret / elektronik ve maker ürünleri","A","https://www.robotistan.com"],
-      ["Direnc.net","E-ticaret / elektronik bileşenler","B","https://www.direnc.net"],
-      ["Empa Elektronik","E-ticaret / elektronik bileşenler","B","https://www.empastore.com"],
-      ["Komponentci","E-ticaret / elektronik bileşenler","B","https://www.komponentci.net"],
-      ["Kozmela","E-ticaret / kozmetik","A","https://www.kozmela.com"],
-      ["Makyaj Trendi","E-ticaret / kozmetik","B","https://www.makyajtrendi.com"],
-      ["Dermoevim","E-ticaret / dermokozmetik","B","https://www.dermoevim.com"],
-      ["Dermokil","E-ticaret / kişisel bakım","B","https://www.dermokil.com.tr"],
-      ["Farmavantaj","E-ticaret / sağlık ve kişisel bakım","B","https://www.farmavantaj.com"],
-      ["Evidea","E-ticaret / ev ve yaşam","A","https://www.evidea.com"],
-      ["Vivense","E-ticaret / mobilya ve ev yaşam","A","https://www.vivense.com"],
-      ["Bellona Online","E-ticaret / mobilya","B","https://www.bellona.com.tr"],
-      ["Karaca Online","E-ticaret / ev ve mutfak","A","https://www.karaca.com"],
-      ["Madame Coco Online","E-ticaret / ev tekstili","B","https://www.madamecoco.com"],
-      ["English Home Online","E-ticaret / ev yaşam","B","https://www.englishhome.com"],
-      ["Yataş Bedding Online","E-ticaret / ev ve uyku ürünleri","B","https://www.yatasbedding.com.tr"],
-      ["Mavi","E-ticaret / moda","A","https://www.mavi.com"],
-      ["Koton","E-ticaret / moda","A","https://www.koton.com"],
-      ["DeFacto","E-ticaret / moda","A","https://www.defacto.com.tr"],
-      ["LC Waikiki","E-ticaret / moda","A","https://www.lcwaikiki.com"],
-      ["Boyner","E-ticaret / moda ve yaşam","A","https://www.boyner.com.tr"],
-      ["OXXO","E-ticaret / moda","B","https://www.oxxo.com.tr"],
-      ["Suwen","E-ticaret / moda","B","https://www.suwen.com.tr"],
-      ["Derimod","E-ticaret / ayakkabı ve moda","B","https://www.derimod.com.tr"],
-      ["FLO","E-ticaret / ayakkabı","A","https://www.flo.com.tr"],
-      ["InStreet","E-ticaret / ayakkabı ve spor","B","https://www.instreet.com.tr"],
-      ["Sneaks Up","E-ticaret / sneaker ve spor","A","https://www.sneaksup.com"],
-      ["Barçın","E-ticaret / spor ürünleri","B","https://www.barcin.com"],
-      ["Korayspor","E-ticaret / spor ürünleri","B","https://www.korayspor.com"],
-      ["Lescon","E-ticaret / spor giyim","B","https://www.lescon.com.tr"],
-      ["Abiyefon","E-ticaret / moda","B","https://www.abiyefon.com"],
-      ["Saat&Saat","E-ticaret / saat ve aksesuar","B","https://www.saatvesaat.com.tr"],
-      ["Gürgençler","E-ticaret / teknoloji ve aksesuar","B","https://www.gurgencler.com.tr"],
-      ["Mobilya.com","E-ticaret / mobilya","B","https://www.mobilya.com"],
-      ["Pazarama","Dijital ticaret platformu","A","https://www.pazarama.com"],
-      ["ÇiçekSepeti","E-ticaret / çiçek ve hediye platformu","A","https://www.ciceksepeti.com"],
-      ["PttAVM","E-ticaret pazaryeri","B","https://www.pttavm.com"],
-      ["Shopier","E-ticaret / dijital satış platformu","A","https://www.shopier.com"],
-      ["Sahibinden","Dijital ilan ve ödeme platformu","A","https://www.sahibinden.com"],
-      ["Dolap","İkinci el e-ticaret platformu","A","https://www.dolap.com"],
-      ["Gardrops","İkinci el e-ticaret platformu","B","https://www.gardrops.com"],
-      ["Armut","Dijital hizmet pazaryeri","A","https://www.armut.com"],
-      ["Bionluk","Dijital hizmet pazaryeri","A","https://www.bionluk.com"],
-      ["SadeceOn","Dijital hizmet pazaryeri","B","https://www.sadeceon.com"],
-      ["Obilet","Online biletleme / seyahat","A","https://www.obilet.com"],
-      ["Enuygun","Online seyahat ve finans platformu","A","https://www.enuygun.com"],
-      ["Tatilbudur","Online seyahat / rezervasyon","A","https://www.tatilbudur.com"],
-      ["Tatilsepeti","Online seyahat / rezervasyon","A","https://www.tatilsepeti.com"],
-      ["Otelz","Online konaklama rezervasyonu","B","https://www.otelz.com"],
-      ["Etstur","Online seyahat / rezervasyon","A","https://www.etstur.com"],
-      ["Jolly Tur","Online seyahat / rezervasyon","A","https://www.jollytur.com"],
-      ["Turna.com","Online seyahat / biletleme","B","https://www.turna.com"],
-      ["Biletinial","Online etkinlik ve biletleme","A","https://www.biletinial.com"],
-      ["Biletix","Online etkinlik ve biletleme","A","https://www.biletix.com"],
-      ["Mobilet","Online etkinlik ve biletleme","B","https://www.mobilet.com"],
-      ["Passo","Dijital biletleme platformu","A","https://www.passo.com.tr"],
-      ["Yemeksepeti","Online sipariş platformu","A","https://www.yemeksepeti.com"],
-      ["Getir","Online sipariş ve teslimat platformu","A","https://www.getir.com"],
-      ["Tazedirekt","Online gıda perakendesi","B","https://www.tazedirekt.com"],
-      ["Gurmejet","Online gıda / sipariş","B","https://www.gurmejet.com"],
-      ["Doping Hafıza","EdTech / online eğitim","A","https://www.dopinghafiza.com"],
-      ["Tonguç Akademi","EdTech / online eğitim","A","https://www.tongucakademi.com"],
-      ["Kunduz","EdTech / online eğitim platformu","A","https://www.kunduz.com"],
-      ["MentalUP","EdTech / abonelikli dijital ürün","B","https://www.mentalup.net"],
-      ["Cambly Türkiye","EdTech / online eğitim aboneliği","A","https://www.cambly.com"],
-      ["Udemy","EdTech / dijital içerik pazaryeri","A","https://www.udemy.com"],
-      ["Turhost","BT / hosting ve domain","A","https://www.turhost.com"],
-      ["Güzel Hosting","BT / hosting ve domain","A","https://www.guzel.net.tr"],
-      ["Veridyen","BT / hosting ve sunucu","B","https://www.veridyen.com"],
-      ["Netinternet","BT / veri merkezi ve hosting","B","https://www.netinternet.com.tr"],
-      ["Natro","BT / hosting ve domain","A","https://www.natro.com"],
-      ["İsimtescil","BT / domain ve hosting","A","https://www.isimtescil.net"],
-      ["DorukNet","BT / bulut ve hosting","B","https://www.doruk.net.tr"],
-      ["Vargonen","BT / bulut ve sunucu","B","https://www.vargonen.com"],
-      ["Radore","BT / veri merkezi ve bulut","B","https://www.radore.com"],
-      ["Atak Domain","BT / domain ve hosting","B","https://www.atakdomain.com"],
-      ["Logo Yazılım","BT / kurumsal yazılım","A","https://www.logo.com.tr"],
-      ["Mikro Yazılım","BT / kurumsal yazılım","A","https://www.mikro.com.tr"],
-      ["Uyumsoft","BT / ERP ve e-dönüşüm","A","https://www.uyumsoft.com"],
-      ["Paraşüt","BT / SaaS muhasebe","A","https://www.parasut.com"],
-      ["Bizim Hesap","BT / SaaS ön muhasebe","B","https://www.bizimhesap.com"],
-      ["KolayBi'","BT / SaaS ön muhasebe","B","https://www.kolaybi.com"],
-      ["Akınsoft","BT / ticari yazılım","B","https://www.akinsoft.com.tr"],
-      ["Nebim","BT / perakende yazılımı","B","https://www.nebim.com.tr"],
-      ["Ticimax","BT / e-ticaret altyapısı","A","https://www.ticimax.com"],
-      ["IdeaSoft","BT / e-ticaret altyapısı","A","https://www.ideasoft.com.tr"],
-      ["ikas","BT / e-ticaret SaaS","A","https://ikas.com"],
-      ["T-Soft","BT / e-ticaret altyapısı","A","https://www.tsoft.com.tr"],
-      ["PlatinMarket","BT / e-ticaret altyapısı","B","https://www.platinmarket.com"],
-      ["Projesoft","BT / e-ticaret ve entegrasyon","B","https://www.projesoft.com.tr"],
-      ["Entegra","BT / e-ticaret entegrasyon yazılımı","A","https://www.entegra.com.tr"],
-      ["Dopigo","BT / e-ticaret entegrasyon yazılımı","B","https://www.dopigo.com"],
-      ["StockMount","BT / e-ticaret entegrasyon yazılımı","B","https://www.stockmount.com"],
-      ["Segmentify","BT / SaaS kişiselleştirme","B","https://www.segmentify.com"],
-      ["Related Digital","BT / pazarlama otomasyonu SaaS","B","https://www.relateddigital.com"],
-      ["Insider One","BT / SaaS pazarlama teknolojisi","A","https://insiderone.com"],
-      ["Etiya","BT / yazılım ve dijital platformlar","B","https://www.etiya.com"],
-      ["Hitit","BT / seyahat teknolojileri","B","https://www.hitit.com"],
-      ["Garson","BT / restoran teknolojileri","B","https://www.garsonapp.com"],
-      ["Hopi","BT / dijital sadakat platformu","B","https://www.hopi.com.tr"]
-    ];
 
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const beforeCount = await client.query('SELECT COUNT(*)::int AS count FROM companies');
-      await client.query('DELETE FROM companies');
-      for (const [name, sector, score, website] of digitalBusinessSeed) {
-        await client.query(
-          `INSERT INTO companies
-             (name, segment, sector, payment_evidence, score, status, contact_name, source_url, is_demo)
-           VALUES ($1, 'B2B', $2, $3, $4, 'Yeni aday', NULL, $5, FALSE)`,
-          [name, sector, 'BT/e-ticaret iş modeli; online tahsilat, abonelik veya sanal POS ihtiyacı satış görüşmesinde doğrulanmalı.', score, website]
-        );
-      }
-      await client.query(
-        'INSERT INTO company_seed_migrations (version) VALUES ($1)',
-        [targetSeedVersion]
-      );
-      await client.query('COMMIT');
-      console.log(`BT ve e-ticaret firma havuzu yenilendi: ${beforeCount.rows[0].count} eski kayıt silindi, ${digitalBusinessSeed.length} yeni aday eklendi.`);
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
+  const userCount = await pool.query('SELECT COUNT(*)::int AS count FROM app_users');
+  if (userCount.rows[0].count === 0) {
+    if (!process.env.APP_ADMIN_USERNAME || !process.env.APP_ADMIN_PASSWORD || !process.env.SESSION_SECRET) {
+      throw new Error('İlk yönetici hesabı için APP_ADMIN_USERNAME, APP_ADMIN_PASSWORD ve SESSION_SECRET tanımlanmalıdır.');
     }
-  }
-  // CRM v2 migration: preserve app_users and app_sessions; remove legacy business data once.
-  await pool.query('CREATE TABLE IF NOT EXISTS crm_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
-  const v2 = await pool.query('SELECT 1 FROM crm_migrations WHERE version=2');
-  if (!v2.rowCount) {
-    const c = await pool.connect();
-    try {
-      await c.query('BEGIN');
-      await c.query('DROP TABLE IF EXISTS lusha_audit, crm_contacts, discovery_candidates, discovery_jobs, discovered_companies, companies CASCADE');
-      await c.query('CREATE TABLE contact_lists (id BIGSERIAL PRIMARY KEY,name TEXT NOT NULL,source_filename TEXT NOT NULL DEFAULT \'\',imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),total_rows INTEGER NOT NULL DEFAULT 0,created_by BIGINT REFERENCES app_users(id) ON DELETE SET NULL)');
-      await c.query('CREATE TABLE list_contacts (id BIGSERIAL PRIMARY KEY,list_id BIGINT NOT NULL REFERENCES contact_lists(id) ON DELETE CASCADE,first_name TEXT NOT NULL DEFAULT \'\',last_name TEXT NOT NULL DEFAULT \'\',company TEXT NOT NULL DEFAULT \'\',email TEXT NOT NULL DEFAULT \'\',phone TEXT NOT NULL DEFAULT \'\',raw_data JSONB NOT NULL DEFAULT \'{}\'::jsonb,opted_out BOOLEAN NOT NULL DEFAULT FALSE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
-      await c.query('CREATE INDEX list_contacts_list_idx ON list_contacts(list_id)');
-      await c.query('CREATE TABLE message_templates (id BIGSERIAL PRIMARY KEY,channel TEXT NOT NULL CHECK(channel IN (\'email\',\'whatsapp\')),name TEXT NOT NULL,subject TEXT NOT NULL DEFAULT \'\',body TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
-      await c.query('CREATE TABLE message_send_logs (id BIGSERIAL PRIMARY KEY,list_id BIGINT REFERENCES contact_lists(id) ON DELETE SET NULL,contact_id BIGINT REFERENCES list_contacts(id) ON DELETE SET NULL,template_id BIGINT REFERENCES message_templates(id) ON DELETE SET NULL,channel TEXT NOT NULL,status TEXT NOT NULL,recipient TEXT NOT NULL DEFAULT \'\',error TEXT NOT NULL DEFAULT \'\',sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
-      await c.query('CREATE TABLE app_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL DEFAULT \'\')');
-      await c.query('INSERT INTO crm_migrations(version) VALUES(2)');
-      await c.query('COMMIT');
-    } catch(e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+    const passwordHash = await hashPassword(process.env.APP_ADMIN_PASSWORD);
+    await pool.query(
+      "INSERT INTO app_users (username, password_hash, role) VALUES ($1,$2,'admin')",
+      [process.env.APP_ADMIN_USERNAME, passwordHash]
+    );
+  } else if (process.env.APP_ADMIN_USERNAME && process.env.APP_ADMIN_PASSWORD) {
+    const passwordHash = await hashPassword(process.env.APP_ADMIN_PASSWORD);
+    await pool.query(
+      "UPDATE app_users SET password_hash = $1 WHERE lower(username) = lower($2) AND role = 'admin'",
+      [passwordHash, process.env.APP_ADMIN_USERNAME]
+    );
   }
 
+  await pool.query('INSERT INTO crm_migrations(version) VALUES(2) ON CONFLICT(version) DO NOTHING');
 }
-
 
 app.post('/api/auth/login', async (req, res) => {
   const username = String(req.body?.username || '').trim().toLowerCase();
