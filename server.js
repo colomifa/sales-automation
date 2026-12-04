@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const { Pool } = pg;
 const app = express();
-const port = process.env.PORT || 3000;
+const port = process.env.PORT || 8080;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 if (!process.env.DATABASE_URL) {
