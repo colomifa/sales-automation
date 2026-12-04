@@ -290,14 +290,15 @@ app.post('/api/users', authGuard, async (req, res) => {
   }
 });
 
-app.get('/api/health', async (_req, res) => {
-  try {
-    await pool.query('SELECT 1');
-    res.json({ ok: true, database: 'connected' });
-  } catch (error) {
-    console.error('DB health check failed:', error.message);
-    res.status(503).json({ ok: false, database: 'disconnected' });
-  }
+let databaseReady = false;
+let databaseStartupError = null;
+app.get('/api/health', (_req, res) => {
+  // Liveness check: confirms the HTTP server is accepting traffic.
+  // Database readiness is exposed for diagnosis without blocking Railway startup.
+  res.status(200).json({
+    ok: true,
+    database: databaseReady ? 'connected' : (databaseStartupError ? 'error' : 'initializing')
+  });
 });
 
 app.get('/api/companies', async (_req, res) => {
@@ -509,12 +510,18 @@ app.get('/api/logs',async(_req,res)=>{try{const q=await pool.query('SELECT * FRO
 app.use(express.static(path.join(__dirname, 'dist')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'dist', 'index.html')));
 
-initializeDatabase()
-  .then(() => app.listen(port, '0.0.0.0', () => console.log(`Satis Automation listening on ${port}`)))
-  .catch((error) => {
-    console.error('Database initialization failed:', error);
-    process.exit(1);
-  });
+const server = app.listen(port, '0.0.0.0', () => {
+  console.log(`Satis Automation listening on ${port}`);
+  initializeDatabase()
+    .then(() => {
+      databaseReady = true;
+      console.log('Database initialization completed.');
+    })
+    .catch((error) => {
+      databaseStartupError = error?.message || String(error);
+      console.error('Database initialization failed:', error);
+    });
+});
 
 process.on('SIGTERM', async () => {
   await pool.end();
