@@ -493,7 +493,13 @@ app.post('/api/discovery/jobs', async (req, res) => {
   try {
     const { rows } = await pool.query("INSERT INTO discovery_jobs (title, target_segment, daily_target, status) VALUES ($1,$2,$3,'draft') RETURNING *", [title.trim(), target_segment, target]);
     res.status(201).json({ job: rows[0] });
-  } catch (error) { console.error(error); res.status(500).json({ error: 'Keşif çconst safeText = v => String(v ?? '').trim().slice(0, 500);
+  } catch (error) {
+    console.error('Discovery job creation failed:', error.message);
+    res.status(500).json({ error: 'Keşif çalışması oluşturulamadı.' });
+  }
+});
+
+const safeText = v => String(v ?? '').trim().slice(0, 500);
 app.get('/api/lists', async (_req,res) => { try { const q=await pool.query('SELECT l.id,l.name,l.source_filename,l.imported_at,COUNT(c.id)::int AS total_rows FROM contact_lists l LEFT JOIN list_contacts c ON c.list_id=l.id GROUP BY l.id ORDER BY l.imported_at DESC'); res.json({lists:q.rows}); } catch(e){res.status(500).json({error:'Listeler alınamadı.'});} });
 app.post('/api/lists', async (req,res) => { const name=safeText(req.body?.name), filename=safeText(req.body?.filename), rows=Array.isArray(req.body?.rows)?req.body.rows:[]; if(!name||!rows.length||rows.length>20000)return res.status(400).json({error:'Liste adı ve 1–20.000 kayıt gerekli.'}); const c=await pool.connect(); try { await c.query('BEGIN'); const l=await c.query('INSERT INTO contact_lists(name,source_filename,total_rows,created_by) VALUES($1,$2,$3,$4) RETURNING id',[name,filename,rows.length,req.user.id]); for(const r of rows){const o=r&&typeof r==='object'?r:{}; const get=(...ks)=>{const k=Object.keys(o).find(x=>ks.includes(x.toLocaleLowerCase('tr-TR')));return k?safeText(o[k]):'';}; await c.query('INSERT INTO list_contacts(list_id,first_name,last_name,company,email,phone,raw_data) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)',[l.rows[0].id,get('ad','isim','first_name','firstname'),get('soyad','last_name','lastname'),get('firma','şirket','company','company_name'),get('email','e-posta','eposta','mail'),get('telefon','phone','gsm'),JSON.stringify(o)]);} await c.query('COMMIT'); res.status(201).json({id:l.rows[0].id}); } catch(e){await c.query('ROLLBACK');console.error(e.message);res.status(500).json({error:'Liste içe aktarılamadı.'});} finally{c.release();} });
 app.get('/api/lists/:id/contacts',async(req,res)=>{try{const q=await pool.query('SELECT * FROM list_contacts WHERE list_id=$1 ORDER BY id',[Number(req.params.id)]);res.json({contacts:q.rows});}catch(e){res.status(500).json({error:'Kişiler alınamadı.'});}});
