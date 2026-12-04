@@ -500,10 +500,52 @@ app.post('/api/discovery/jobs', async (req, res) => {
 });
 
 const safeText = v => String(v ?? '').trim().slice(0, 500);
-app.get('/api/lists', async (_req,res) => { try { const q=await pool.query('SELECT l.id,l.name,l.source_filename,l.imported_at,COUNT(c.id)::int AS total_rows FROM contact_lists l LEFT JOIN list_contacts c ON c.list_id=l.id GROUP BY l.id ORDER BY l.imported_at DESC'); res.json({lists:q.rows}); } catch(e){res.status(500).json({error:'Listeler alınamadı.'});} });
-app.post('/api/lists', async (req,res) => { const name=safeText(req.body?.name), filename=safeText(req.body?.filename), rows=Array.isArray(req.body?.rows)?req.body.rows:[]; if(!name||!rows.length||rows.length>20000)return res.status(400).json({error:'Liste adı ve 1–20.000 kayıt gerekli.'}); const c=await pool.connect(); try { await c.query('BEGIN'); const l=await c.query('INSERT INTO contact_lists(name,source_filename,total_rows,created_by) VALUES($1,$2,$3,$4) RETURNING id',[name,filename,rows.length,req.user.id]); for(const r of rows){const o=r&&typeof r==='object'?r:{}; const get=(...ks)=>{const k=Object.keys(o).find(x=>ks.includes(x.toLocaleLowerCase('tr-TR')));return k?safeText(o[k]):'';}; await c.query('INSERT INTO list_contacts(list_id,first_name,last_name,company,email,phone,raw_data) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)',[l.rows[0].id,get('ad','isim','first_name','firstname'),get('soyad','last_name','lastname'),get('firma','şirket','company','company_name'),get('email','e-posta','eposta','mail'),get('telefon','phone','gsm'),JSON.stringify(o)]);} await c.query('COMMIT'); res.status(201).json({id:l.rows[0].id}); } catch(e){await c.query('ROLLBACK');console.error(e.message);res.status(500).json({error:'Liste içe aktarılamadı.'});} finally{c.release();} });
-app.get('/api/lists/:id/contacts',async(req,res)=>{try{const q=await pool.query('SELECT * FROM list_contacts WHERE list_id=$1 ORDER BY id',[Number(req.params.id)]);res.json({contacts:q.rows});}catch(e){res.status(500).json({error:'Kişiler alınamadı.'});}});
-app.delete('/api/lists/:id',async(req,res)=>{try{await pool.query('DELETE FROM contact_lists WHERE id=$1',[Number(req.params.id)]);res.json({ok:true});}catch(e){res.status(500).json({error:'Liste silinemedi.'});}});
+app.get('/api/lists', authGuard, async (_req,res) => {
+  try {
+    const q=await pool.query('SELECT l.id,l.name,l.source_filename,l.imported_at,COUNT(c.id)::int AS total_rows FROM contact_lists l LEFT JOIN list_contacts c ON c.list_id=l.id GROUP BY l.id ORDER BY l.imported_at DESC');
+    res.json({lists:q.rows});
+  } catch(e) {
+    console.error('List query failed:',e.message);
+    res.status(500).json({error:'Listeler alınamadı.'});
+  }
+});
+app.post('/api/lists', authGuard, async (req,res) => {
+  const name=safeText(req.body?.name), filename=safeText(req.body?.filename), rows=Array.isArray(req.body?.rows)?req.body.rows:[];
+  if(!name||!rows.length||rows.length>20000)return res.status(400).json({error:'Liste adı ve 1–20.000 kayıt gerekli.'});
+  const c=await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const l=await c.query('INSERT INTO contact_lists(name,source_filename,total_rows,created_by) VALUES($1,$2,$3,$4) RETURNING id',[name,filename,rows.length,req.user.id]);
+    for(const r of rows){
+      const o=r&&typeof r==='object'?r:{};
+      const get=(...ks)=>{const k=Object.keys(o).find(x=>ks.includes(x.toLocaleLowerCase('tr-TR')));return k?safeText(o[k]):'';};
+      await c.query('INSERT INTO list_contacts(list_id,first_name,last_name,company,email,phone,raw_data) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)',[l.rows[0].id,get('ad','isim','first_name','firstname'),get('soyad','last_name','lastname'),get('firma','şirket','company','company_name'),get('email','e-posta','eposta','mail'),get('telefon','phone','gsm'),JSON.stringify(o)]);
+    }
+    await c.query('COMMIT');
+    res.status(201).json({id:l.rows[0].id});
+  } catch(e) {
+    await c.query('ROLLBACK');
+    console.error('List import failed:',e.message);
+    res.status(500).json({error:'Liste içe aktarılamadı.'});
+  } finally {c.release();}
+});
+app.get('/api/lists/:id/contacts',authGuard,async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Geçersiz liste numarası.'});
+  try{
+    const exists=await pool.query('SELECT id FROM contact_lists WHERE id=$1',[id]);
+    if(!exists.rowCount)return res.status(404).json({error:'Liste bulunamadı.'});
+    const q=await pool.query('SELECT * FROM list_contacts WHERE list_id=$1 ORDER BY id',[id]);
+    res.json({contacts:q.rows});
+  }catch(e){
+    console.error('List contacts query failed:',e.message);
+    res.status(500).json({error:'Liste kişileri alınamadı.'});
+  }
+});
+app.delete('/api/lists/:id',authGuard,async(req,res)=>{
+  try{await pool.query('DELETE FROM contact_lists WHERE id=$1',[Number(req.params.id)]);res.json({ok:true});}
+  catch(e){console.error('List delete failed:',e.message);res.status(500).json({error:'Liste silinemedi.'});}
+});
 app.get('/api/templates',async(_req,res)=>{try{const q=await pool.query('SELECT * FROM message_templates ORDER BY channel,name');res.json({templates:q.rows});}catch(e){res.status(500).json({error:'Şablonlar alınamadı.'});}});
 app.post('/api/templates',async(req,res)=>{const channel=req.body?.channel,name=safeText(req.body?.name),subject=safeText(req.body?.subject),body=String(req.body?.body||'').slice(0,20000);if(!['email','whatsapp'].includes(channel)||!name||!body)return res.status(400).json({error:'Kanal, şablon adı ve mesaj gerekli.'});try{const q=await pool.query('INSERT INTO message_templates(channel,name,subject,body) VALUES($1,$2,$3,$4) RETURNING *',[channel,name,subject,body]);res.status(201).json({template:q.rows[0]});}catch(e){res.status(500).json({error:'Şablon kaydedilemedi.'});}});
 app.delete('/api/templates/:id',async(req,res)=>{try{await pool.query('DELETE FROM message_templates WHERE id=$1',[Number(req.params.id)]);res.json({ok:true});}catch(e){res.status(500).json({error:'Şablon silinemedi.'});}});
