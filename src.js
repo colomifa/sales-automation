@@ -45,7 +45,21 @@ const renderLists = () => {
   if(activeList) content+='<div class="panel contacts-panel"><div class="section-head"><div><div class="eyebrow">LİSTE DETAYI</div><h2>'+esc(activeList.name)+'</h2></div><button id="close-list">Kapat</button></div><div class="toolbar"><span>'+contacts.length+' kişi</span><select id="template-select"><option value="">WhatsApp şablonu seç</option>'+templates.filter(t=>t.channel==='whatsapp').map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join('')+'</select><button id="wa-selected">WhatsApp mesajlarını aç</button><select id="email-template"><option value="">E-posta şablonu seç</option>'+templates.filter(t=>t.channel==='email').map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join('')+'</select><button id="send-email" class="primary">Seçililere e-posta gönder</button></div><div class="table-wrap"><table><thead><tr><th><input id="select-all" type="checkbox"></th><th>Ad Soyad</th><th>Firma</th><th>E-posta</th><th>Telefon</th><th>WhatsApp</th></tr></thead><tbody>'+contacts.map(c=>'<tr><td><input type="checkbox" data-contact="'+c.id+'" '+(selected.has(c.id)?'checked':'')+'></td><td>'+esc((c.first_name+' '+c.last_name).trim())+'</td><td>'+esc(c.company)+'</td><td>'+esc(c.email)+'</td><td>'+esc(c.phone)+'</td><td><button data-wa="'+c.id+'">Mesaj aç</button></td></tr>').join('')+'</tbody></table></div></div>';
   shell(content);
   app.querySelector('#import').onclick=importFile;
-  app.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{const l=lists.find(x=>x.id===Number(b.dataset.open));activeList=l;selected.clear();contacts=(await api('/lists/'+l.id+'/contacts')).contacts;renderLists();});
+  app.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{
+    const l=lists.find(x=>x.id===Number(b.dataset.open));
+    if(!l)return notify('Liste bulunamadı. Sayfayı yenileyip tekrar deneyin.');
+    b.disabled=true;
+    try{
+      const result=await api('/lists/'+l.id+'/contacts');
+      activeList=l;
+      selected.clear();
+      contacts=Array.isArray(result.contacts)?result.contacts:[];
+      renderLists();
+    }catch(error){
+      b.disabled=false;
+      notify('Liste açılamadı: '+error.message);
+    }
+  });
   app.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(confirm('Bu liste ve içindeki kişiler silinsin mi?')){await api('/lists/'+b.dataset.delete,{method:'DELETE'});if(activeList?.id===Number(b.dataset.delete)){activeList=null;contacts=[];}await render();}});
   const close=app.querySelector('#close-list');if(close)close.onclick=()=>{activeList=null;contacts=[];renderLists();};
   app.querySelectorAll('[data-contact]').forEach(x=>x.onchange=()=>{const id=Number(x.dataset.contact);x.checked?selected.add(id):selected.delete(id);});
