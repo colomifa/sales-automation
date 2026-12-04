@@ -290,6 +290,24 @@ CREATE INDEX IF NOT EXISTS discovery_candidates_status_idx ON discovery_candidat
       client.release();
     }
   }
+  // CRM v2 migration: preserve app_users and app_sessions; remove legacy business data once.
+  await pool.query('CREATE TABLE IF NOT EXISTS crm_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+  const v2 = await pool.query('SELECT 1 FROM crm_migrations WHERE version=2');
+  if (!v2.rowCount) {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('DROP TABLE IF EXISTS lusha_audit, crm_contacts, discovery_candidates, discovery_jobs, discovered_companies, companies CASCADE');
+      await c.query('CREATE TABLE contact_lists (id BIGSERIAL PRIMARY KEY,name TEXT NOT NULL,source_filename TEXT NOT NULL DEFAULT \'\',imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),total_rows INTEGER NOT NULL DEFAULT 0,created_by BIGINT REFERENCES app_users(id) ON DELETE SET NULL)');
+      await c.query('CREATE TABLE list_contacts (id BIGSERIAL PRIMARY KEY,list_id BIGINT NOT NULL REFERENCES contact_lists(id) ON DELETE CASCADE,first_name TEXT NOT NULL DEFAULT \'\',last_name TEXT NOT NULL DEFAULT \'\',company TEXT NOT NULL DEFAULT \'\',email TEXT NOT NULL DEFAULT \'\',phone TEXT NOT NULL DEFAULT \'\',raw_data JSONB NOT NULL DEFAULT \'{}\'::jsonb,opted_out BOOLEAN NOT NULL DEFAULT FALSE,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+      await c.query('CREATE INDEX list_contacts_list_idx ON list_contacts(list_id)');
+      await c.query('CREATE TABLE message_templates (id BIGSERIAL PRIMARY KEY,channel TEXT NOT NULL CHECK(channel IN (\'email\',\'whatsapp\')),name TEXT NOT NULL,subject TEXT NOT NULL DEFAULT \'\',body TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+      await c.query('CREATE TABLE message_send_logs (id BIGSERIAL PRIMARY KEY,list_id BIGINT REFERENCES contact_lists(id) ON DELETE SET NULL,contact_id BIGINT REFERENCES list_contacts(id) ON DELETE SET NULL,template_id BIGINT REFERENCES message_templates(id) ON DELETE SET NULL,channel TEXT NOT NULL,status TEXT NOT NULL,recipient TEXT NOT NULL DEFAULT \'\',error TEXT NOT NULL DEFAULT \'\',sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+      await c.query('CREATE TABLE app_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL DEFAULT \'\')');
+      await c.query('INSERT INTO crm_migrations(version) VALUES(2)');
+      await c.query('COMMIT');
+    } catch(e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+  }
 
 }
 
