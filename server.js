@@ -529,6 +529,19 @@ app.post('/api/lists', authGuard, async (req,res) => {
     res.status(500).json({error:'Liste içe aktarılamadı.'});
   } finally {c.release();}
 });
+app.post('/api/lists/:id/contacts',authGuard,async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Geçersiz liste numarası.'});
+  const first=safeText(req.body?.first_name),last=safeText(req.body?.last_name),company=safeText(req.body?.company),email=safeText(req.body?.email).toLowerCase(),phone=safeText(req.body?.phone);
+  if(!first&&!last&&!company&&!email&&!phone)return res.status(400).json({error:'En az bir iletişim bilgisi gerekli.'});
+  if(email&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return res.status(400).json({error:'Geçerli bir e-posta adresi girin.'});
+  try{
+    const result=await pool.query('INSERT INTO list_contacts(list_id,first_name,last_name,company,email,phone,raw_data) SELECT id,$2,$3,$4,$5,$6,$7::jsonb FROM contact_lists WHERE id=$1 RETURNING id',[id,first,last,company,email,phone,JSON.stringify({source:'manual'})]);
+    if(!result.rowCount)return res.status(404).json({error:'Liste bulunamadı.'});
+    await pool.query('UPDATE contact_lists SET total_rows=(SELECT COUNT(*)::int FROM list_contacts WHERE list_id=$1) WHERE id=$1',[id]);
+    res.status(201).json({ok:true,id:result.rows[0].id});
+  }catch(error){console.error('Manual contact insert failed:',error.message);res.status(500).json({error:'Kişi kaydedilemedi.'});}
+});
 app.get('/api/lists/:id/contacts',authGuard,async(req,res)=>{
   const id=Number(req.params.id);
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Geçersiz liste numarası.'});
