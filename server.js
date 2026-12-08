@@ -23,7 +23,7 @@ function probe(port) {
 }
 
 app.get('/api/imap-connectivity', async (req, res) => {
-  const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+  const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '') || String(req.query.token || '');
   const expected = String(process.env.IMAP_DIAGNOSTIC_TOKEN || '');
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
