@@ -19,9 +19,10 @@ const shell = content => {
   '<button data-page="lists" class="'+(page==='lists'?'active':'')+'">▤　Listelerim</button>'+
   '<button data-page="templates" class="'+(page==='templates'?'active':'')+'">✉　Mesaj şablonları</button>'+
   '<button data-page="smtp" class="'+(page==='smtp'?'active':'')+'">⚙　E-posta ayarları</button>'+
+  '<button data-page="inbox" class="'+(page==='inbox'?'active':'')+'">✉　Gelen kutusu</button>'+
   '<button data-page="logs" class="'+(page==='logs'?'active':'')+'">◷　Gönderim geçmişi</button></nav>'+
   '<footer>●　<b>Güvenli oturum</b><small>'+esc(user?.username||'')+' · <button id="logout">Çıkış yap</button></small></footer></aside>'+
-  '<main><header>MERCEK　/　'+({lists:'Listelerim',templates:'Mesaj şablonları',smtp:'E-posta ayarları',logs:'Gönderim geçmişi'}[page]||'CRM')+'<span>● HESAP BAĞLI</span></header><section>'+content+'</section></main><div id="toast"></div>';
+  '<main><header>MERCEK　/　'+({lists:'Listelerim',templates:'Mesaj şablonları',smtp:'E-posta ayarları',inbox:'Gelen kutusu',logs:'Gönderim geçmişi'}[page]||'CRM')+'<span>● HESAP BAĞLI</span></header><section>'+content+'</section></main><div id="toast"></div>';
   app.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=b.dataset.page;render();});
   const logout=app.querySelector('#logout'); if(logout)logout.onclick=async()=>{await api('/auth/logout',{method:'POST'});login();};
 };
@@ -118,6 +119,28 @@ const renderSmtp = async () => {
   app.querySelector('#smtp-form').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));d.secure=d.secure==='true';try{await api('/settings/smtp',{method:'POST',body:JSON.stringify(d)});notify('SMTP ayarları kaydedildi.');renderSmtp();}catch(err){notify(err.message);}};
   app.querySelector('#smtp-test').onclick=async()=>{const button=app.querySelector('#smtp-test');button.disabled=true;button.textContent='Test ediliyor…';try{const d=await api('/settings/smtp/test',{method:'POST'});notify(d.message||'SMTP bağlantısı başarılı.');}catch(err){notify(err.message);}finally{button.disabled=false;button.textContent='Bağlantıyı test et';}};
 };
+
+const renderInbox = async () => {
+  let cfg={}; try{cfg=await api('/settings/imap');}catch(e){notify(e.message);}
+  const content='<div class="eyebrow">E-POSTA HESABI</div><h1>Gelen kutusu</h1><p>Yalnızca gelen e-postaları görüntüler. Bu bölümden e-posta gönderilmez.</p><div class="panel smtp-panel"><h2>IMAP bağlantısı</h2><p class="hint">Sunucu: pm.paynkolay.com.tr · Port: 993 · SSL</p><form id="imap-form">'+field('host','IMAP sunucusu','text',cfg.host||'pm.paynkolay.com.tr')+field('port','Port','number',cfg.port||'993')+field('user','E-posta adresi','text',cfg.user||'Tuba.uludag@pm.paynkolay.com.tr')+field('password','E-posta parolası','password')+'<p class="hint">'+(cfg.passwordConfigured?'Parola güvenli biçimde kayıtlı. Değiştirmek istemiyorsan boş bırak.':'Bağlantı için e-posta parolanı gir.')+'</p><div class="smtp-actions"><button class="primary" type="submit">Ayarları kaydet</button><button id="imap-test" type="button">Bağlantıyı test et</button></div></form></div><div class="panel inbox-panel"><div class="section-head"><h2>Gelen e-postalar</h2><button id="inbox-refresh">Yenile</button></div><div id="inbox-list" class="inbox-list">E-postalar yükleniyor…</div><div id="mail-detail" class="mail-detail"></div></div>';
+  shell(content);
+  app.querySelector('#imap-form').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await api('/settings/imap',{method:'POST',body:JSON.stringify(d)});notify('IMAP ayarları kaydedildi.');await loadInbox();}catch(err){notify(err.message);}};
+  app.querySelector('#imap-test').onclick=async()=>{const b=app.querySelector('#imap-test');b.disabled=true;b.textContent='Test ediliyor…';try{const d=await api('/settings/imap/test',{method:'POST'});notify(d.message);}catch(e){notify(e.message);}finally{b.disabled=false;b.textContent='Bağlantıyı test et';}};
+  app.querySelector('#inbox-refresh').onclick=loadInbox;
+  async function loadInbox(){
+    const list=app.querySelector('#inbox-list');if(!list)return;list.textContent='Gelen kutusu kontrol ediliyor…';
+    try{const data=await api('/mail/inbox?limit=50');if(!data.messages.length){list.innerHTML='<div class="empty">Gelen kutusunda e-posta bulunamadı.</div>';return;}
+      list.innerHTML=data.messages.map(m=>'<button class="mail-row '+(m.unread?'unread':'')+'" data-mail-uid="'+m.uid+'"><span class="mail-from">'+esc(m.from.map(x=>x.name||x.address).join(', ')||'Gönderen bilinmiyor')+'</span><span class="mail-subject">'+esc(m.subject)+'</span><span class="mail-date">'+(m.date?new Date(m.date).toLocaleString('tr-TR'):'')+'</span></button>').join('');
+      list.querySelectorAll('[data-mail-uid]').forEach(b=>b.onclick=()=>openMail(b.dataset.mailUid));
+    }catch(e){list.innerHTML='<div class="empty">'+esc(e.message)+'</div>';}
+  }
+  async function openMail(uid){
+    const detail=app.querySelector('#mail-detail');detail.innerHTML='E-posta açılıyor…';
+    try{const m=await api('/mail/'+uid);detail.innerHTML='<div class="mail-detail-head"><h2>'+esc(m.subject)+'</h2><p><b>Gönderen:</b> '+esc(m.from)+'</p><p><b>Alıcı:</b> '+esc(m.to)+'</p><p><b>Tarih:</b> '+(m.date?new Date(m.date).toLocaleString('tr-TR'):'')+'</p></div><div class="mail-body">'+(m.text?'<pre>'+esc(m.text)+'</pre>':(m.html?'<p>Bu ileti HTML biçiminde. Güvenlik nedeniyle metin görünümü sunuluyor.</p>':'İleti içeriği boş.'))+'</div><p class="hint">Ek sayısı: '+m.attachments.length+'</p>';}catch(e){detail.textContent=e.message;}
+  }
+  await loadInbox();
+};
+
 const renderLogs = async () => {let logs=[];try{logs=(await api('/logs')).logs;}catch(e){notify(e.message);}
   const content='<div class="eyebrow">İŞLEM KAYITLARI</div><h1>Gönderim geçmişi</h1><p>Son 500 e-posta gönderim denemesi.</p><div class="panel table-wrap"><table><thead><tr><th>Tarih</th><th>Kanal</th><th>Alıcı</th><th>Durum</th><th>Hata</th></tr></thead><tbody>'+logs.map(x=>'<tr><td>'+new Date(x.sent_at).toLocaleString('tr-TR')+'</td><td>'+esc(x.channel)+'</td><td>'+esc(x.recipient)+'</td><td><span class="status '+(x.status==='sent'?'ok':'bad')+'">'+esc(x.status)+'</span></td><td>'+esc(x.error)+'</td></tr>').join('')+'</tbody></table></div>';
   shell(content);
