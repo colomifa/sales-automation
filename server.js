@@ -1,6 +1,8 @@
 import express from 'express';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
+import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -627,6 +629,91 @@ app.post('/api/email/send', async (req, res) => {
     res.status(502).json({ error: 'E-posta gönderimi başarısız: ' + String(e.message || 'Bilinmeyen hata').slice(0, 240) });
   }
 });
+
+const imapSettings = async () => {
+  const q = await pool.query("SELECT key,value FROM app_settings WHERE key LIKE 'imap_%'");
+  return Object.fromEntries(q.rows.map(x => [x.key, x.value]));
+};
+const imapClient = o => new ImapFlow({
+  host: o.imap_host || 'pm.paynkolay.com.tr',
+  port: Number(o.imap_port) || 993,
+  secure: true,
+  auth: { user: o.imap_user, pass: decryptSecret(o.imap_password) },
+  logger: false,
+  socketTimeout: 20000,
+  connectionTimeout: 15000,
+  greetingTimeout: 15000
+});
+app.get('/api/settings/imap', async (_req,res) => {
+  try {
+    const o=await imapSettings();
+    res.json({host:o.imap_host||'pm.paynkolay.com.tr',port:o.imap_port||'993',user:o.imap_user||'Tuba.uludag@pm.paynkolay.com.tr',passwordConfigured:Boolean(o.imap_password)});
+  } catch(e) { res.status(500).json({error:'IMAP ayarları okunamadı.'}); }
+});
+app.post('/api/settings/imap', async (req,res) => {
+  if(!process.env.SESSION_SECRET)return res.status(500).json({error:'SESSION_SECRET gerekli.'});
+  const o={imap_host:safeText(req.body?.host)||'pm.paynkolay.com.tr',imap_port:String(Number(req.body?.port)||993),imap_user:safeText(req.body?.user)};
+  if(!o.imap_user)return res.status(400).json({error:'E-posta kullanıcı adı gerekli.'});
+  try {
+    for(const [k,v] of Object.entries(o)) await pool.query('INSERT INTO app_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',[k,v]);
+    if(req.body?.password) await pool.query("INSERT INTO app_settings(key,value) VALUES('imap_password',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",[encryptSecret(req.body.password)]);
+    res.json({ok:true});
+  } catch(e) { res.status(500).json({error:'IMAP ayarları kaydedilemedi.'}); }
+});
+app.post('/api/settings/imap/test', async (_req,res) => {
+  let client;
+  try {
+    const o=await imapSettings();
+    if(!o.imap_user||!o.imap_password)return res.status(400).json({error:'IMAP kullanıcı adı veya parola eksik. Parolayı kaydedin.'});
+    client=imapClient(o); await client.connect();
+    const box=await client.mailboxOpen('INBOX');
+    res.json({ok:true,message:'IMAP bağlantısı başarılı. Gelen kutusunda '+(box.exists||0)+' ileti var.'});
+  } catch(e) {
+    console.error('IMAP verify failed:',e.code||'',e.message);
+    res.status(502).json({error:'IMAP bağlantı testi başarısız: '+String(e.message||'Bilinmeyen hata').slice(0,180)});
+  } finally { if(client) await client.logout().catch(()=>{}); }
+});
+app.get('/api/mail/inbox', async (req,res) => {
+  let client;
+  try {
+    const o=await imapSettings();
+    if(!o.imap_user||!o.imap_password)return res.status(400).json({error:'Önce IMAP e-posta ayarlarını kaydedin.'});
+    client=imapClient(o); await client.connect(); await client.mailboxOpen('INBOX');
+    const uids=await client.search({all:true},{uid:true});
+    const chosen=uids.slice(-Math.min(Math.max(Number(req.query.limit)||40,1),100));
+    if(!chosen.length)return res.json({messages:[]});
+    const rows=await client.fetchAll(chosen[0]+':'+chosen[chosen.length-1],{uid:true,envelope:true,flags:true,internalDate:true,size:true},{uid:true});
+    const allowed=new Set(chosen);
+    const messages=rows.filter(m=>allowed.has(m.uid)).sort((a,b)=>b.uid-a.uid).map(m=>({
+      uid:m.uid, subject:m.envelope?.subject||'(Konu yok)',
+      from:(m.envelope?.from||[]).map(a=>({name:a.name||'',address:[a.mailbox,a.host].filter(Boolean).join('@')})),
+      date:m.internalDate||m.envelope?.date||null,
+      unread:!(m.flags||new Set()).has('\\Seen'), size:m.size||0
+    }));
+    res.json({messages});
+  } catch(e) {
+    console.error('IMAP inbox failed:',e.code||'',e.message);
+    res.status(502).json({error:'Gelen kutusu alınamadı: '+String(e.message||'Bilinmeyen hata').slice(0,180)});
+  } finally { if(client) await client.logout().catch(()=>{}); }
+});
+app.get('/api/mail/:uid', async (req,res) => {
+  let client;
+  const uid=Number(req.params.uid);
+  if(!Number.isSafeInteger(uid)||uid<1)return res.status(400).json({error:'Geçersiz e-posta numarası.'});
+  try {
+    const o=await imapSettings();
+    if(!o.imap_user||!o.imap_password)return res.status(400).json({error:'IMAP ayarları eksik.'});
+    client=imapClient(o); await client.connect(); await client.mailboxOpen('INBOX');
+    const m=await client.fetchOne(uid,{uid:true,source:true,flags:true,internalDate:true},{uid:true});
+    if(!m?.source)return res.status(404).json({error:'E-posta bulunamadı.'});
+    const parsed=await simpleParser(m.source);
+    res.json({uid,subject:parsed.subject||'(Konu yok)',from:parsed.from?.text||'',to:parsed.to?.text||'',date:parsed.date||m.internalDate||null,text:parsed.text||'',html:parsed.html||'',attachments:(parsed.attachments||[]).map(a=>({filename:a.filename||'ek',contentType:a.contentType,size:a.size}))});
+  } catch(e) {
+    console.error('IMAP message read failed:',e.code||'',e.message);
+    res.status(502).json({error:'E-posta açılamadı: '+String(e.message||'Bilinmeyen hata').slice(0,180)});
+  } finally { if(client) await client.logout().catch(()=>{}); }
+});
+
 app.get('/api/logs',async(_req,res)=>{try{const q=await pool.query('SELECT * FROM message_send_logs ORDER BY sent_at DESC LIMIT 500');res.json({logs:q.rows});}catch(e){res.status(500).json({error:'Geçmiş alınamadı.'});}});
 app.use(express.static(path.join(__dirname, 'dist')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'dist', 'index.html')));
