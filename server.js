@@ -638,6 +638,7 @@ const imapClient = o => new ImapFlow({
   host: o.imap_host || 'pm.paynkolay.com.tr',
   port: Number(o.imap_port) || 993,
   secure: o.imap_secure !== 'false',
+  doSTARTTLS: o.imap_secure === 'false',
   auth: { user: o.imap_user, pass: decryptSecret(o.imap_password) },
   logger: false,
   socketTimeout: 20000,
