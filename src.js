@@ -87,7 +87,24 @@ const importFile = async () => {
 };
 const fill = (text,c) => String(text||'').replace(/{{\s*ad\s*}}/gi,c.first_name||'').replace(/{{\s*soyad\s*}}/gi,c.last_name||'').replace(/{{\s*firma\s*}}/gi,c.company||'').replace(/{{\s*telefon\s*}}/gi,c.phone||'').replace(/{{\s*email\s*}}/gi,c.email||'');
 const openWhatsapp = id => {const c=contacts.find(x=>x.id===id),tid=Number(app.querySelector('#template-select')?.value),t=templates.find(x=>x.id===tid&&x.channel==='whatsapp');if(!c)return;if(!t)return notify('Önce WhatsApp şablonu seç.');const phone=String(c.phone||'').replace(/\D/g,'').replace(/^0/,'');if(!phone)return notify('Bu kişide telefon numarası yok.');window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(fill(t.body,c)),'_blank','noopener');};
-const sendEmail = async () => {if(!selected.size)return notify('Önce kişi seç.');const tid=Number(app.querySelector('#email-template').value);if(!tid)return notify('E-posta şablonu seç.');if(!confirm(selected.size+' kişiye e-posta gönderilsin mi?'))return;try{const r=await api('/email/send',{method:'POST',body:JSON.stringify({contactIds:[...selected],templateId:tid,listId:activeList.id})});notify('Başarılı: '+r.sent+' · Hatalı: '+r.failed+' · Atlanan: '+r.skipped);}catch(e){notify(e.message);}};
+const sendEmail = async () => {
+  if (!selected.size) return notify('Önce gönderilecek kişileri seç.');
+  const tid = Number(app.querySelector('#email-template')?.value);
+  if (!tid) return notify('Önce e-posta şablonu seç.');
+  if (!confirm(selected.size + ' kişiye e-posta gönderilsin mi?')) return;
+  const button = app.querySelector('#send-email');
+  const original = button?.textContent || 'Seçililere e-posta gönder';
+  if (button) { button.disabled = true; button.textContent = 'Gönderiliyor…'; }
+  try {
+    const r = await api('/email/send', { method: 'POST', body: JSON.stringify({ contactIds: [...selected], templateId: tid, listId: activeList?.id }) });
+    notify('Gönderim tamamlandı — Başarılı: ' + r.sent + ' · Hatalı: ' + r.failed + ' · Atlanan: ' + r.skipped);
+    if (r.failed > 0) notify('Bazı e-postalar gönderilemedi. Ayrıntı için Gönderim geçmişi sayfasını aç.');
+  } catch (e) {
+    notify(e.message || 'Gönderim sırasında hata oluştu.');
+  } finally {
+    if (button) { button.disabled = false; button.textContent = original; }
+  }
+};
 const renderTemplates = () => {
   const content='<div class="eyebrow">MESAJ MERKEZİ</div><h1>Mesaj şablonları</h1><p>Şablonlarını e-posta ve WhatsApp için ayrı ayrı kaydet.</p><div class="two-col"><form id="template-form" class="panel"><h2>Yeni şablon</h2><label>Kanal<select name="channel"><option value="email">E-posta</option><option value="whatsapp">WhatsApp</option></select></label>'+field('name','Şablon adı')+'<label>Konu (yalnızca e-posta)<input name="subject"></label><label>Mesaj metni<textarea name="body" rows="8" placeholder="Merhaba {{ad}}, {{firma}} ..."></textarea></label><p class="hint">Değişkenler: {{ad}}, {{soyad}}, {{firma}}, {{email}}, {{telefon}}</p><button class="primary">Şablonu kaydet</button></form><div class="panel"><h2>Kayıtlı şablonlar</h2>'+templates.map(t=>'<div class="template-row"><span class="tag">'+(t.channel==='email'?'E-POSTA':'WHATSAPP')+'</span><b>'+esc(t.name)+'</b><button data-template-delete="'+t.id+'" class="danger">Sil</button><p>'+esc(t.body)+'</p></div>').join('')+'</div></div>';
   shell(content);
@@ -96,9 +113,10 @@ const renderTemplates = () => {
 };
 const renderSmtp = async () => {
   let s={};try{s=await api('/settings/smtp');}catch(e){notify(e.message);}
-  const content='<div class="eyebrow">GÖNDERİM ALTYAPISI</div><h1>E-posta ayarları</h1><p>Şirket e-posta hesabının SMTP bilgilerini gir. Parola şifreli saklanır.</p><form id="smtp-form" class="panel smtp-panel"><h2>SMTP sunucusu</h2>'+field('host','SMTP sunucusu','text',s.host||'')+field('port','Port','number',s.port||'587')+'<label>Bağlantı güvenliği<select name="secure"><option value="false" '+(!s.secure?'selected':'')+'>STARTTLS (587 / 25)</option><option value="true" '+(s.secure?'selected':'')+'>SSL/TLS (465)</option></select></label>'+field('user','E-posta kullanıcı adı','text',s.user||'')+field('password','SMTP parolası','password')+'<p class="hint">'+(s.passwordConfigured?'Parola kayıtlı. Değiştirmek istemiyorsan boş bırak.':'Parola henüz kaydedilmedi.')+'</p><button class="primary">Ayarları kaydet</button></form>';
+  const content='<div class="eyebrow">GÖNDERİM ALTYAPISI</div><h1>E-posta ayarları</h1><p>Şirket e-posta hesabının SMTP bilgilerini gir. Parola şifreli saklanır.</p><form id="smtp-form" class="panel smtp-panel"><h2>SMTP sunucusu</h2>'+field('host','SMTP sunucusu','text',s.host||'')+field('port','Port','number',s.port||'587')+'<label>Bağlantı güvenliği<select name="secure"><option value="false" '+(!s.secure?'selected':'')+'>STARTTLS (587 / 25)</option><option value="true" '+(s.secure?'selected':'')+'>SSL/TLS (465)</option></select></label>'+field('user','E-posta kullanıcı adı','text',s.user||'')+field('password','SMTP parolası','password')+'<p class="hint">'+(s.passwordConfigured?'Parola kayıtlı. Değiştirmek istemiyorsan boş bırak.':'Parola henüz kaydedilmedi.')+'</p><div class="smtp-actions"><button class="primary" type="submit">Ayarları kaydet</button><button id="smtp-test" type="button">Bağlantıyı test et</button></div></form>';
   shell(content);
   app.querySelector('#smtp-form').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));d.secure=d.secure==='true';try{await api('/settings/smtp',{method:'POST',body:JSON.stringify(d)});notify('SMTP ayarları kaydedildi.');renderSmtp();}catch(err){notify(err.message);}};
+  app.querySelector('#smtp-test').onclick=async()=>{const button=app.querySelector('#smtp-test');button.disabled=true;button.textContent='Test ediliyor…';try{const d=await api('/settings/smtp/test',{method:'POST'});notify(d.message||'SMTP bağlantısı başarılı.');}catch(err){notify(err.message);}finally{button.disabled=false;button.textContent='Bağlantıyı test et';}};
 };
 const renderLogs = async () => {let logs=[];try{logs=(await api('/logs')).logs;}catch(e){notify(e.message);}
   const content='<div class="eyebrow">İŞLEM KAYITLARI</div><h1>Gönderim geçmişi</h1><p>Son 500 e-posta gönderim denemesi.</p><div class="panel table-wrap"><table><thead><tr><th>Tarih</th><th>Kanal</th><th>Alıcı</th><th>Durum</th><th>Hata</th></tr></thead><tbody>'+logs.map(x=>'<tr><td>'+new Date(x.sent_at).toLocaleString('tr-TR')+'</td><td>'+esc(x.channel)+'</td><td>'+esc(x.recipient)+'</td><td><span class="status '+(x.status==='sent'?'ok':'bad')+'">'+esc(x.status)+'</span></td><td>'+esc(x.error)+'</td></tr>').join('')+'</tbody></table></div>';
