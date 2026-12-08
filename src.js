@@ -35,6 +35,7 @@ const render = async () => {
   if(page==='lists') renderLists();
   else if(page==='templates') renderTemplates();
   else if(page==='smtp') renderSmtp();
+  else if(page==='inbox') renderInbox();
   else renderLogs();
 };
 const renderLists = () => {
