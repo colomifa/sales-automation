@@ -608,9 +608,6 @@ app.post('/api/email/send', async (req, res) => {
     const mailer = smtpTransport(o, password);
     await mailer.verify();
     let sent = 0, failed = 0;
-    const render = value => String(value || '').replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (_match, key) => ({
-      ad: '', soyad: '', firma: '', email: '', telefon: ''
-    }[key] ?? ''));
     for (const c of cs.rows) {
       const vars = { ad: c.first_name, soyad: c.last_name, firma: c.company, email: c.email, telefon: c.phone };
       const body = String(t.rows[0].body || '').replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (_m, key) => vars[key] ?? '');
