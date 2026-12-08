@@ -666,11 +666,13 @@ app.post('/api/settings/imap/test', async (_req,res) => {
   try {
     const o=await imapSettings();
     if(!o.imap_user||!o.imap_password)return res.status(400).json({error:'IMAP kullanıcı adı veya parola eksik. Parolayı kaydedin.'});
+    console.info('IMAP test starting:', JSON.stringify({host:o.imap_host||'pm.paynkolay.com.tr',port:Number(o.imap_port)||993,security:o.imap_secure==='false'?'STARTTLS':'SSL/TLS'}));
     client=imapClient(o); await client.connect();
     const box=await client.mailboxOpen('INBOX');
     res.json({ok:true,message:'IMAP bağlantısı başarılı. Gelen kutusunda '+(box.exists||0)+' ileti var.'});
   } catch(e) {
-    console.error('IMAP verify failed:',e.code||'',e.message);
+    const o=await imapSettings().catch(()=>({}));
+    console.error('IMAP verify failed:',JSON.stringify({host:o.imap_host||'pm.paynkolay.com.tr',port:Number(o.imap_port)||993,security:o.imap_secure==='false'?'STARTTLS':'SSL/TLS',code:e.code||'',message:e.message||''}));
     res.status(502).json({error:'IMAP bağlantı testi başarısız: '+String(e.message||'Bilinmeyen hata').slice(0,180)});
   } finally { if(client) await client.logout().catch(()=>{}); }
 });
@@ -679,6 +681,7 @@ app.get('/api/mail/inbox', async (req,res) => {
   try {
     const o=await imapSettings();
     if(!o.imap_user||!o.imap_password)return res.status(400).json({error:'Önce IMAP e-posta ayarlarını kaydedin.'});
+    console.info('IMAP inbox starting:', JSON.stringify({host:o.imap_host||'pm.paynkolay.com.tr',port:Number(o.imap_port)||993,security:o.imap_secure==='false'?'STARTTLS':'SSL/TLS'}));
     client=imapClient(o); await client.connect(); await client.mailboxOpen('INBOX');
     const uids=await client.search({all:true},{uid:true});
     const chosen=uids.slice(-Math.min(Math.max(Number(req.query.limit)||40,1),100));
@@ -693,7 +696,8 @@ app.get('/api/mail/inbox', async (req,res) => {
     }));
     res.json({messages});
   } catch(e) {
-    console.error('IMAP inbox failed:',e.code||'',e.message);
+    const o=await imapSettings().catch(()=>({}));
+    console.error('IMAP inbox failed:',JSON.stringify({host:o.imap_host||'pm.paynkolay.com.tr',port:Number(o.imap_port)||993,security:o.imap_secure==='false'?'STARTTLS':'SSL/TLS',code:e.code||'',message:e.message||''}));
     res.status(502).json({error:'Gelen kutusu alınamadı: '+String(e.message||'Bilinmeyen hata').slice(0,180)});
   } finally { if(client) await client.logout().catch(()=>{}); }
 });
