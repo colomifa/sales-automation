@@ -566,7 +566,70 @@ const encryptSecret = value => {const key=crypto.createHash('sha256').update(Str
 const decryptSecret = value => {try{const p=String(value||'').split(':'),key=crypto.createHash('sha256').update(String(process.env.SESSION_SECRET||'')).digest(),d=crypto.createDecipheriv('aes-256-gcm',key,Buffer.from(p[0],'hex'));d.setAuthTag(Buffer.from(p[1],'hex'));return Buffer.concat([d.update(Buffer.from(p[2],'hex')),d.final()]).toString('utf8');}catch{return '';}};
 app.get('/api/settings/smtp',async(_req,res)=>{try{const q=await pool.query("SELECT key,value FROM app_settings WHERE key LIKE 'smtp_%'");const o=Object.fromEntries(q.rows.map(x=>[x.key,x.value]));res.json({host:o.smtp_host||'',port:o.smtp_port||'587',secure:o.smtp_secure==='true',user:o.smtp_user||'',passwordConfigured:Boolean(o.smtp_password)});}catch(e){res.status(500).json({error:'SMTP ayarları okunamadı.'});}});
 app.post('/api/settings/smtp',async(req,res)=>{if(!process.env.SESSION_SECRET)return res.status(500).json({error:'SESSION_SECRET gerekli.'});const o={smtp_host:safeText(req.body?.host),smtp_port:String(Number(req.body?.port)||587),smtp_secure:String(Boolean(req.body?.secure)),smtp_user:safeText(req.body?.user)};if(!o.smtp_host||!o.smtp_user)return res.status(400).json({error:'SMTP sunucusu ve kullanıcı gerekli.'});try{for(const [k,v] of Object.entries(o))await pool.query('INSERT INTO app_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',[k,v]);if(req.body?.password)await pool.query("INSERT INTO app_settings(key,value) VALUES('smtp_password',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",[encryptSecret(req.body.password)]);res.json({ok:true});}catch(e){res.status(500).json({error:'SMTP kaydedilemedi.'});}});
-app.post('/api/email/send',async(req,res)=>{const ids=Array.isArray(req.body?.contactIds)?req.body.contactIds.map(Number).filter(Number.isInteger):[],templateId=Number(req.body?.templateId),listId=Number(req.body?.listId);if(!ids.length||ids.length>500||!templateId)return res.status(400).json({error:'En fazla 500 kişi seçin.'});try{const t=await pool.query("SELECT * FROM message_templates WHERE id=$1 AND channel='email'",[templateId]),q=await pool.query("SELECT key,value FROM app_settings WHERE key LIKE 'smtp_%'");if(!t.rowCount)return res.status(404).json({error:'E-posta şablonu bulunamadı.'});const o=Object.fromEntries(q.rows.map(x=>[x.key,x.value])),password=decryptSecret(o.smtp_password);if(!o.smtp_host||!o.smtp_user||!password)return res.status(400).json({error:'SMTP ayarlarını tamamlayın.'});const mailer=nodemailer.createTransport({host:o.smtp_host,port:Number(o.smtp_port)||587,secure:o.smtp_secure==='true',auth:{user:o.smtp_user,pass:password}}),cs=await pool.query("SELECT * FROM list_contacts WHERE id=ANY($1::bigint[]) AND opted_out=FALSE AND email<>''",[ids]);let sent=0,failed=0;for(const c of cs.rows){const vars={ad:c.first_name,soyad:c.last_name,firma:c.company,email:c.email,telefon:c.phone},render=v=>String(v||'').replace(/\\{\\{\\s*([a-zA-Z_]+)\\s*\\}\\}/g,(_,k)=>vars[k]||'');try{await mailer.sendMail({from:o.smtp_user,to:c.email,subject:render(t.rows[0].subject),text:render(t.rows[0].body)});sent++;await pool.query("INSERT INTO message_send_logs(list_id,contact_id,template_id,channel,status,recipient) VALUES($1,$2,$3,'email','sent',$4)",[listId||null,c.id,templateId,c.email]);}catch(e){failed++;await pool.query("INSERT INTO message_send_logs(list_id,contact_id,template_id,channel,status,recipient,error) VALUES($1,$2,$3,'email','failed',$4,$5)",[listId||null,c.id,templateId,c.email,String(e.message).slice(0,500)]);}}res.json({sent,failed,skipped:ids.length-cs.rowCount});}catch(e){console.error(e.message);res.status(500).json({error:'E-posta gönderimi tamamlanamadı.'});}});
+const smtpTransport = (o, password) => nodemailer.createTransport({
+  host: o.smtp_host,
+  port: Number(o.smtp_port) || 587,
+  secure: o.smtp_secure === 'true',
+  requireTLS: o.smtp_secure !== 'true' && [25, 587].includes(Number(o.smtp_port)),
+  connectionTimeout: 15000,
+  greetingTimeout: 15000,
+  socketTimeout: 30000,
+  auth: { user: o.smtp_user, pass: password }
+});
+app.post('/api/settings/smtp/test', async (_req, res) => {
+  try {
+    const q = await pool.query("SELECT key,value FROM app_settings WHERE key LIKE 'smtp_%'");
+    const o = Object.fromEntries(q.rows.map(x => [x.key, x.value]));
+    const password = decryptSecret(o.smtp_password);
+    if (!o.smtp_host || !o.smtp_user || !password) return res.status(400).json({ error: 'SMTP ayarları eksik veya parola çözülemedi. Parolayı yeniden kaydedin.' });
+    const mailer = smtpTransport(o, password);
+    await mailer.verify();
+    res.json({ ok: true, message: 'SMTP bağlantısı ve kimlik doğrulaması başarılı.' });
+  } catch (e) {
+    console.error('SMTP verify failed:', e.code || '', e.message);
+    res.status(502).json({ error: 'SMTP bağlantı testi başarısız: ' + String(e.message || 'Bilinmeyen hata').slice(0, 240) });
+  }
+});
+app.post('/api/email/send', async (req, res) => {
+  const ids = Array.isArray(req.body?.contactIds) ? [...new Set(req.body.contactIds.map(Number).filter(Number.isInteger))] : [];
+  const templateId = Number(req.body?.templateId), listId = Number(req.body?.listId);
+  if (!ids.length || ids.length > 500 || !templateId) return res.status(400).json({ error: 'Gönderim için kişi ve e-posta şablonu seçin. Tek seferde en fazla 500 kişi seçilebilir.' });
+  try {
+    const [t, q] = await Promise.all([
+      pool.query("SELECT * FROM message_templates WHERE id=$1 AND channel='email'", [templateId]),
+      pool.query("SELECT key,value FROM app_settings WHERE key LIKE 'smtp_%'")
+    ]);
+    if (!t.rowCount) return res.status(404).json({ error: 'E-posta şablonu bulunamadı.' });
+    const o = Object.fromEntries(q.rows.map(x => [x.key, x.value]));
+    const password = decryptSecret(o.smtp_password);
+    if (!o.smtp_host || !o.smtp_user || !password) return res.status(400).json({ error: 'SMTP ayarları eksik veya kayıtlı parola çözülemedi. E-posta ayarlarından parolayı yeniden kaydedin.' });
+    const cs = await pool.query("SELECT * FROM list_contacts WHERE id=ANY($1::bigint[]) AND opted_out=FALSE AND email<>''", [ids]);
+    if (!cs.rowCount) return res.status(400).json({ error: 'Seçilen kişilerde gönderime uygun e-posta adresi bulunamadı.' });
+    const mailer = smtpTransport(o, password);
+    await mailer.verify();
+    let sent = 0, failed = 0;
+    const render = value => String(value || '').replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (_match, key) => ({
+      ad: '', soyad: '', firma: '', email: '', telefon: ''
+    }[key] ?? ''));
+    for (const c of cs.rows) {
+      const vars = { ad: c.first_name, soyad: c.last_name, firma: c.company, email: c.email, telefon: c.phone };
+      const body = String(t.rows[0].body || '').replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (_m, key) => vars[key] ?? '');
+      const subject = String(t.rows[0].subject || '').replace(/\{\{\s*([a-zA-Z_]+)\s*\}\}/g, (_m, key) => vars[key] ?? '');
+      try {
+        await mailer.sendMail({ from: o.smtp_user, to: c.email, subject, text: body });
+        sent++;
+        await pool.query("INSERT INTO message_send_logs(list_id,contact_id,template_id,channel,status,recipient) VALUES($1,$2,$3,'email','sent',$4)", [listId || null, c.id, templateId, c.email]);
+      } catch (e) {
+        failed++;
+        await pool.query("INSERT INTO message_send_logs(list_id,contact_id,template_id,channel,status,recipient,error) VALUES($1,$2,$3,'email','failed',$4,$5)", [listId || null, c.id, templateId, c.email, String(e.message).slice(0, 500)]);
+      }
+    }
+    res.json({ sent, failed, skipped: ids.length - cs.rowCount });
+  } catch (e) {
+    console.error('Email send failed:', e.code || '', e.message);
+    res.status(502).json({ error: 'E-posta gönderimi başarısız: ' + String(e.message || 'Bilinmeyen hata').slice(0, 240) });
+  }
+});
 app.get('/api/logs',async(_req,res)=>{try{const q=await pool.query('SELECT * FROM message_send_logs ORDER BY sent_at DESC LIMIT 500');res.json({logs:q.rows});}catch(e){res.status(500).json({error:'Geçmiş alınamadı.'});}});
 app.use(express.static(path.join(__dirname, 'dist')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'dist', 'index.html')));
