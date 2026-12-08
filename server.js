@@ -653,7 +653,8 @@ app.get('/api/settings/imap', async (_req,res) => {
 });
 app.post('/api/settings/imap', async (req,res) => {
   if(!process.env.SESSION_SECRET)return res.status(500).json({error:'SESSION_SECRET gerekli.'});
-  const o={imap_host:safeText(req.body?.host)||'pm.paynkolay.com.tr',imap_port:String(Number(req.body?.port)||993),imap_secure:req.body?.secure===false?'false':'true',imap_user:safeText(req.body?.user)};
+  const useStartTls = req.body?.secure === false;
+  const o={imap_host:safeText(req.body?.host)||'pm.paynkolay.com.tr',imap_port:useStartTls?'143':'993',imap_secure:useStartTls?'false':'true',imap_user:safeText(req.body?.user)};
   if(!o.imap_user)return res.status(400).json({error:'E-posta kullanıcı adı gerekli.'});
   try {
     for(const [k,v] of Object.entries(o)) await pool.query('INSERT INTO app_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',[k,v]);
