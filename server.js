@@ -637,7 +637,7 @@ const imapSettings = async () => {
 const imapClient = o => new ImapFlow({
   host: o.imap_host || 'pm.paynkolay.com.tr',
   port: Number(o.imap_port) || 993,
-  secure: true,
+  secure: o.imap_secure !== 'false',
   auth: { user: o.imap_user, pass: decryptSecret(o.imap_password) },
   logger: false,
   socketTimeout: 20000,
@@ -647,12 +647,12 @@ const imapClient = o => new ImapFlow({
 app.get('/api/settings/imap', async (_req,res) => {
   try {
     const o=await imapSettings();
-    res.json({host:o.imap_host||'pm.paynkolay.com.tr',port:o.imap_port||'993',user:o.imap_user||'Tuba.uludag@pm.paynkolay.com.tr',passwordConfigured:Boolean(o.imap_password)});
+    res.json({host:o.imap_host||'pm.paynkolay.com.tr',port:o.imap_port||'993',secure:o.imap_secure!=='false',user:o.imap_user||'Tuba.uludag@pm.paynkolay.com.tr',passwordConfigured:Boolean(o.imap_password)});
   } catch(e) { res.status(500).json({error:'IMAP ayarları okunamadı.'}); }
 });
 app.post('/api/settings/imap', async (req,res) => {
   if(!process.env.SESSION_SECRET)return res.status(500).json({error:'SESSION_SECRET gerekli.'});
-  const o={imap_host:safeText(req.body?.host)||'pm.paynkolay.com.tr',imap_port:String(Number(req.body?.port)||993),imap_user:safeText(req.body?.user)};
+  const o={imap_host:safeText(req.body?.host)||'pm.paynkolay.com.tr',imap_port:String(Number(req.body?.port)||993),imap_secure:req.body?.secure===false?'false':'true',imap_user:safeText(req.body?.user)};
   if(!o.imap_user)return res.status(400).json({error:'E-posta kullanıcı adı gerekli.'});
   try {
     for(const [k,v] of Object.entries(o)) await pool.query('INSERT INTO app_settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value',[k,v]);
