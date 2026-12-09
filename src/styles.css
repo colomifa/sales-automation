@@ -11,3 +11,5 @@
 .detail-overlay .detail-panel{display:block;width:min(760px,100%);max-height:min(88vh,900px);min-height:0;overflow:auto;background:#fff;border:1px solid #e9edf3;border-radius:14px;padding:24px;box-shadow:0 24px 80px rgba(16,28,48,.24)}
 .detail-overlay .detail-empty{min-height:220px}
 @media(max-width:780px){.detail-overlay.open{padding:10px;align-items:flex-end}.detail-overlay .detail-panel{width:100%;max-height:92vh;border-radius:16px 16px 10px 10px;padding:18px}.detail-overlay .detail-head{position:sticky;top:-18px;background:#fff;padding:3px 0 14px;z-index:2}}
+
+.mail-server-note{display:flex;flex-direction:column;gap:4px;padding:12px 14px;background:#f5f7fb;border:1px solid #e8edf5;border-radius:10px;margin-bottom:16px}.mail-server-note span,.mail-privacy-note{font-size:12px;color:#68758a}.mail-privacy-note{margin:12px 0 0;line-height:1.5}.mail-test-result{padding:12px 14px;border-radius:9px;margin-top:14px;font-size:13px;line-height:1.5}.mail-test-result.success{background:#eaf8f0;color:#176b3b}.mail-test-result.error{background:#fff0ef;color:#a52d27}.mail-test-modal{max-width:480px}
