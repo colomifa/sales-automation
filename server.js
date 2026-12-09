@@ -205,6 +205,63 @@ app.post("/api/mail/test", requireAuth, async (req, res) => {
   }
 });
 
+
+// Private server-to-server proxy for the VPS IMAP bridge.
+// The bridge token is never exposed to the browser.
+async function mailBridgeRequest(path, method = "GET") {
+  const base = String(process.env.MAIL_BRIDGE_URL || "").replace(/\/+$/, "");
+  const token = process.env.MAIL_BRIDGE_TOKEN || "";
+  if (!base || !token) {
+    const error = new Error("Gelen kutusu bağlantısı henüz yapılandırılmadı.");
+    error.status = 503;
+    throw error;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(base + path, {
+      method,
+      headers: { Authorization: "Bearer " + token, ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
+      ...(method === "POST" ? { body: "{}" } : {}),
+      signal: controller.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || "E-posta sunucusundan yanıt alınamadı.");
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  } finally { clearTimeout(timeout); }
+}
+app.get("/api/mail/inbox", requireAuth, async (req, res) => {
+  try {
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    res.json(await mailBridgeRequest("/api/mail/inbox?limit=" + limit));
+  } catch (error) {
+    console.error("GET /api/mail/inbox:", error.message);
+    res.status(error.status || 502).json({ error: error.message || "Gelen kutusu alınamadı." });
+  }
+});
+app.get("/api/mail/message/:uid", requireAuth, async (req, res) => {
+  try {
+    const uid = encodeURIComponent(String(req.params.uid || ""));
+    res.json(await mailBridgeRequest("/api/mail/message/" + uid));
+  } catch (error) {
+    console.error("GET /api/mail/message:", error.message);
+    res.status(error.status || 502).json({ error: error.message || "E-posta açılamadı." });
+  }
+});
+app.post("/api/mail/message/:uid/seen", requireAuth, async (req, res) => {
+  try {
+    const uid = encodeURIComponent(String(req.params.uid || ""));
+    res.json(await mailBridgeRequest("/api/mail/message/" + uid + "/seen", "POST"));
+  } catch (error) {
+    console.error("POST /api/mail/message/seen:", error.message);
+    res.status(error.status || 502).json({ error: error.message || "E-posta okundu olarak işaretlenemedi." });
+  }
+});
+
 app.get("/api/contacts", requireAuth, async (_req, res) => {
   try {
     const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
