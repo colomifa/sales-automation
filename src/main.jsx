@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Activity, ArrowDownUp, Bell, Building2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Download, FileSpreadsheet, Filter, Globe2, LayoutDashboard, ListFilter, Mail, MoreHorizontal, Plus, Search, Settings2, SlidersHorizontal, Upload, Users, X, Phone, Wallet, Pencil, Trash2, ExternalLink, Menu } from "lucide-react";
 import "./styles.css";
@@ -27,7 +27,8 @@ function App() {
   const fileRef = useRef(null);
   const [form, setForm] = useState({});
   const [toast, setToast] = useState("");
-  const save = (next) => { setRecords(next); localStorage.setItem("sales-crm-records", JSON.stringify(next)); };
+  useEffect(() => { let live = true; fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => { if (!live) return; setRecords(data); localStorage.setItem("sales-crm-records", JSON.stringify(data)); if (data.length) setSelected(data[0].id); }).catch(() => { if (live) setToast("Sunucu bağlantısı kurulamadı; kayıtlar yerel kopyadan gösteriliyor."); }); return () => { live = false; }; }, []);
+  const save = (next) => { setRecords(next); localStorage.setItem("sales-crm-records", JSON.stringify(next)); fetch("/api/contacts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ records: next }) }).then(async r => { if (!r.ok) throw new Error("save failed"); const data = await r.json(); setRecords(data.records || next); localStorage.setItem("sales-crm-records", JSON.stringify(data.records || next)); }).catch(() => setToast("Sunucuya kaydedilemedi. Bağlantıyı kontrol edin.")); };
   const filtered = useMemo(() => records.filter(r => (statusFilter === "Tümü" || r.status === statusFilter) && (partnerFilter === "Tümü" || r.partner === partnerFilter) && [r.email,r.company,r.phone].join(" ").toLowerCase().includes(query.toLowerCase())), [records, statusFilter, partnerFilter, query]);
   const current = records.find(r => r.id === selected) || filtered[0] || records[0];
   const counts = { total: records.length, offered: records.filter(r => r.status === "Teklif iletildi").length, active: records.filter(r => r.status === "Aktif").length, reminders: records.filter(r => r.reminder).length };
