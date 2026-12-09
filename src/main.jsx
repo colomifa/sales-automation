@@ -38,7 +38,9 @@ function App() {
   const [mailTestOpen, setMailTestOpen] = useState(false);
   const [mailTestUser, setMailTestUser] = useState("tuba.uludag@pm.paynkolay.com.tr");
   const [mailTestPassword, setMailTestPassword] = useState("");
-  const [mailTestBusy, setMailTestBusy] = useState(false);\n  const [mailDiagBusy, setMailDiagBusy] = useState(false);\n  const [mailDiagResult, setMailDiagResult] = useState(null);
+  const [mailTestBusy, setMailTestBusy] = useState(false);
+  const [mailDiagBusy, setMailDiagBusy] = useState(false);
+  const [mailDiagResult, setMailDiagResult] = useState(null);
   const [mailTestResult, setMailTestResult] = useState(null);
   useEffect(() => {
     let live = true;
