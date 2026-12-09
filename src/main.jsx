@@ -75,7 +75,7 @@ function App() {
   const openNew = () => { setEditing(null); setForm({ email:"", company:"", phone:"", revenue:"", provider:"", commission:"", website:"", partner:"N Kolay", status:"Teklif iletilecek", reason:"", notes:"", reminder:"", reminderType:"Ara" }); setModal(true); };
   const openEdit = (r) => { setEditing(r.id); setForm({...r}); setModal(true); };
   const setField = (k,v) => setForm(f => ({...f,[k]:v}));
-  const saveForm = (e) => { e.preventDefault(); if (!form.email?.trim()) return notify("E-posta adresi zorunludur."); const next = editing ? records.map(r => r.id === editing ? {...r,...form} : r) : [{...form,id:Date.now()},...records]; save(next); if (!editing) setSelected(next[0].id); setModal(false); notify(editing ? "Firma bilgileri güncellendi." : "Yeni kayıt eklendi."); };
+  const saveForm = async (e) => { e.preventDefault(); if (!form.email?.trim()) return notify("E-posta adresi zorunludur."); const next = editing ? records.map(r => r.id === editing ? {...r,...form} : r) : [{...form,id:crypto.randomUUID()},...records]; const saved=await save(next); if(!saved) return; if (!editing) setSelected(next[0].id); setModal(false); notify(editing ? "Firma bilgileri güncellendi." : "Yeni kayıt eklendi."); };
   const importFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -195,7 +195,7 @@ function App() {
     }
   };
   const exportCsv = () => { const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"]; const csv=[cols.join(";"),...records.map(r=>cols.map(c=>'"'+String(r[c]||"").replaceAll('"','""')+'"').join(";"))].join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"})); a.download="crm-firmalar.csv"; a.click(); URL.revokeObjectURL(a.href); };
-  const remove = () => { if(!current || !confirm(current.email+" kaydı silinsin mi?")) return; const next=records.filter(r=>r.id!==current.id); save(next); setSelected(next[0]?.id); notify("Kayıt silindi."); };
+  const remove = async () => { if(!current || !confirm(current.email+" kaydı silinsin mi?")) return; const next=records.filter(r=>r.id!==current.id); const saved=await save(next); if(!saved) return; setSelected(next[0]?.id ?? null); setDetailOpen(false); notify("Kayıt silindi."); };
   const login = async (e) => {
     e.preventDefault(); setAuthError("");
     try {
