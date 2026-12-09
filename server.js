@@ -154,14 +154,14 @@ app.get("/api/mail/diagnostics", requireAuth, async (_req, res) => {
     socket.on("secureConnect", () => { tlsConnected = true; });
     socket.on("data", chunk => {
       greeting += chunk.toString("utf8");
-      if (greeting.includes("\\n")) finish();
+      if (greeting.includes("\n")) finish();
     });
     socket.on("timeout", () => finish(Object.assign(new Error("Bağlantı zaman aşımı"), { code: "ETIMEDOUT" })));
     socket.on("error", finish);
     socket.on("end", () => finish());
   });
 
-  const ok = result.tcpConnected && result.tlsConnected && /^\\* OK/i.test(result.greeting);
+  const ok = result.tcpConnected && result.tlsConnected && /^\* OK/i.test(result.greeting);
   res.status(ok ? 200 : 502).json({
     ok,
     host,
