@@ -28,6 +28,7 @@ function App() {
   const fileRef = useRef(null);
   const [form, setForm] = useState({});
   const [toast, setToast] = useState("");
+  const [importing, setImporting] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginPassword, setLoginPassword] = useState("");
@@ -46,7 +47,24 @@ function App() {
       .finally(() => { if (live) setAuthLoading(false); });
     return () => { live = false; };
   }, []);
-  const save = (next) => { setRecords(next); localStorage.setItem("sales-crm-records", JSON.stringify(next)); fetch("/api/contacts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ records: next }) }).then(async r => { if (!r.ok) throw new Error("save failed"); const data = await r.json(); setRecords(data.records || next); localStorage.setItem("sales-crm-records", JSON.stringify(data.records || next)); }).catch(() => setToast("Sunucuya kaydedilemedi. Bağlantıyı kontrol edin.")); };
+  const save = async (next) => {
+    try {
+      const response = await fetch("/api/contacts", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ records: next })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Kayıtlar sunucuya kaydedilemedi.");
+      const savedRecords = data.records || next;
+      setRecords(savedRecords);
+      localStorage.setItem("sales-crm-records", JSON.stringify(savedRecords));
+      return true;
+    } catch (error) {
+      notify(error?.message || "Sunucuya kaydedilemedi. Mevcut liste korunuyor.");
+      return false;
+    }
+  };
   const filtered = useMemo(() => records.filter(r => (statusFilter === "Tümü" || r.status === statusFilter) && (partnerFilter === "Tümü" || r.partner === partnerFilter) && [r.email,r.company,r.phone].join(" ").toLowerCase().includes(query.toLowerCase())), [records, statusFilter, partnerFilter, query]);
   const current = records.find(r => r.id === selected) || filtered[0] || records[0];
   const counts = { total: records.length, offered: records.filter(r => r.status === "Teklif iletildi").length, active: records.filter(r => r.status === "Aktif").length, reminders: records.filter(r => r.reminder).length };
@@ -56,27 +74,62 @@ function App() {
   const setField = (k,v) => setForm(f => ({...f,[k]:v}));
   const saveForm = (e) => { e.preventDefault(); if (!form.email?.trim()) return notify("E-posta adresi zorunludur."); const next = editing ? records.map(r => r.id === editing ? {...r,...form} : r) : [{...form,id:Date.now()},...records]; save(next); if (!editing) setSelected(next[0].id); setModal(false); notify(editing ? "Firma bilgileri güncellendi." : "Yeni kayıt eklendi."); };
   const importFile = async (e) => {
-    const file = e.target.files?.[0]; if (!file) return;
-    let rows = [];
-    if (/\.xlsx?$/i.test(file.name)) {
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }).map(row => row.map(value => String(value).trim()));
-    } else {
-      const text = (await file.text()).replace(/^\uFEFF/, "");
-      const lines = text.split(/\r?\n/).filter(Boolean);
-      const delimiter = lines[0]?.includes(";") ? ";" : lines[0]?.includes("\t") ? "\t" : ",";
-      rows = lines.map(line => line.split(delimiter).map(value => value.trim().replace(/^["']|["']$/g, "")));
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    try {
+      if (file.size > 40 * 1024 * 1024) throw new Error("Dosya boyutu 40 MB sınırını aşıyor.");
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
+      const firstSheet = workbook.SheetNames[0];
+      if (!firstSheet) throw new Error("Dosyada okunabilir sayfa bulunamadı.");
+      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { header: 1, defval: "", raw: false });
+      if (rows.length < 2) throw new Error("Dosyada başlık dışında aktarılacak satır bulunamadı.");
+
+      const normalize = value => String(value ?? "").trim().toLocaleLowerCase("tr-TR").replace(/[\\s._-]+/g, "");
+      const headers = rows[0].map(normalize);
+      const findColumn = aliases => headers.findIndex(header => aliases.some(alias => header.includes(alias)));
+      const emailI = findColumn(["eposta", "email", "mail"]);
+      const companyI = findColumn(["firma", "şirket", "sirket", "company", "unvan", "ticariunvan"]);
+      const phoneI = findColumn(["telefon", "phone", "tel", "gsm"]);
+      const websiteI = findColumn(["website", "websitesi", "web", "site", "internetadresi"]);
+      if (emailI < 0) throw new Error("E-posta sütunu bulunamadı. Sütun başlığı E-posta, Email veya Mail olmalı.");
+
+      const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+      const seen = new Set(records.map(r => String(r.email || "").trim().toLocaleLowerCase("tr-TR")));
+      const imported = [];
+      let invalid = 0;
+      let duplicates = 0;
+      for (const row of rows.slice(1)) {
+        const email = String(row[emailI] ?? "").trim().toLocaleLowerCase("tr-TR");
+        if (!email) continue;
+        if (!emailPattern.test(email)) { invalid++; continue; }
+        if (seen.has(email)) { duplicates++; continue; }
+        seen.add(email);
+        imported.push({
+          id: crypto.randomUUID(),
+          email,
+          company: companyI >= 0 ? String(row[companyI] ?? "").trim() : "",
+          phone: phoneI >= 0 ? String(row[phoneI] ?? "").trim() : "",
+          website: websiteI >= 0 ? String(row[websiteI] ?? "").trim() : "",
+          revenue: "", provider: "", commission: "", partner: "N Kolay",
+          status: "Teklif iletilecek", reason: "", notes: "", reminder: "", reminderType: "Ara"
+        });
+      }
+      if (imported.length > 20000) throw new Error("Tek seferde en fazla 20.000 e-posta aktarılabilir.");
+      if (!imported.length) {
+        notify("Yeni e-posta bulunamadı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + ".");
+        return;
+      }
+      const saved = await save([...imported, ...records]);
+      if (!saved) return;
+      setSelected(imported[0].id);
+      notify(imported.length + " e-posta aktarıldı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + ".");
+    } catch (error) {
+      notify(error?.message || "Dosya okunamadı. CSV veya Excel dosyasını kontrol edin.");
+    } finally {
+      setImporting(false);
+      e.target.value = "";
     }
-    if (!rows.length) { notify("Dosyada aktarılacak satır bulunamadı."); return; }
-    const headers = rows[0].map(x => String(x).trim().toLocaleLowerCase("tr-TR"));
-    const idx = (...keys) => headers.findIndex(h => keys.some(k => h.includes(k)));
-    const emailI=idx("e-posta","eposta","email","mail"), companyI=idx("firma","şirket","company","unvan"), phoneI=idx("telefon","phone","tel"), websiteI=idx("web","site","website");
-    if (emailI < 0) { notify("Dosyada e-posta sütunu bulunamadı."); e.target.value=""; return; }
-    const parsed=rows.slice(1).filter(cols => cols[emailI] && String(cols[emailI]).includes("@")).map(cols=>({id:String(Date.now()+Math.random()),email:String(cols[emailI]).trim(),company:cols[companyI]||"",phone:cols[phoneI]||"",website:cols[websiteI]||"",revenue:"",provider:"",commission:"",partner:"N Kolay",status:"Teklif iletilecek",reason:"",notes:"",reminder:"",reminderType:"Ara"}));
-    const seen=new Set(records.map(r=>r.email.toLowerCase()));
-    const unique=parsed.filter(r=>!seen.has(r.email.toLowerCase()) && (seen.add(r.email.toLowerCase()),true));
-    save([...unique,...records]); notify(unique.length+" yeni e-posta içe aktarıldı."); e.target.value="";
   };
   const exportCsv = () => { const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"]; const csv=[cols.join(";"),...records.map(r=>cols.map(c=>'"'+String(r[c]||"").replaceAll('"','""')+'"').join(";"))].join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"})); a.download="crm-firmalar.csv"; a.click(); URL.revokeObjectURL(a.href); };
   const remove = () => { if(!current || !confirm(current.email+" kaydı silinsin mi?")) return; const next=records.filter(r=>r.id!==current.id); save(next); setSelected(next[0]?.id); notify("Kayıt silindi."); };
@@ -102,7 +155,7 @@ function App() {
       <div className="top-actions"><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
     </header>
     <main className="main-content">
-      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" onClick={()=>fileRef.current?.click()}><Upload size={16}/> Liste yükle</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/></div></div>
+      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" disabled={importing} onClick={()=>fileRef.current?.click()}><Upload size={16}/> {importing ? "Liste yükleniyor…" : "Liste yükle"}</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/></div></div>
       <section className="stats-grid">
         <div className="stat-card"><div className="stat-top"><span>Toplam firma</span><span className="stat-icon blue"><Building2 size={17}/></span></div><strong>{counts.total}</strong><small>Kayıtlı firma ve e-posta</small></div>
         <div className="stat-card"><div className="stat-top"><span>Teklif iletildi</span><span className="stat-icon violet"><Mail size={17}/></span></div><strong>{counts.offered}</strong><small>Geri dönüş bekleniyor</small></div>
