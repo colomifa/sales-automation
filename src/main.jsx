@@ -15,6 +15,17 @@ const initial = [
   { id: 5, email: "iletisim@monamoda.com", company: "Mona Moda", phone: "+90 212 555 40 12", revenue: "₺9.500.000", provider: "iyzico", commission: "3,20", website: "https://monamoda.com", partner: "Aköde", status: "Aktif", reason: "", notes: "Aktif müşteri. Aylık hacim kontrolü.", reminder: "", reminderType: "Ara" }
 ];
 const money = (n) => n.toLocaleString("tr-TR");
+function extractEmailAddress(value) {
+  if (Array.isArray(value)) return value.map(item => item?.address || "").find(Boolean)?.trim().toLowerCase() || "";
+  if (value && typeof value === "object") {
+    if (value.address) return String(value.address).trim().toLowerCase();
+    if (value.value) return extractEmailAddress(value.value);
+    if (value.text) return extractEmailAddress(value.text);
+  }
+  const text = String(value || "");
+  const match = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  return match ? match[0].toLowerCase() : "";
+}
 function App() {
   const [records, setRecords] = useState(() => { try { return JSON.parse(localStorage.getItem("sales-crm-records")) || initial; } catch { return initial; } });
   const [selected, setSelected] = useState(1);
@@ -134,6 +145,15 @@ function App() {
   const counts = { total: records.length, offered: records.filter(r => r.status === "Teklif iletildi").length, active: records.filter(r => r.status === "Aktif").length, reminders: records.filter(r => r.reminder).length };
   const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 2600); };
   const openNew = () => { setEditing(null); setForm({ email:"", company:"", phone:"", revenue:"", provider:"", commission:"", website:"", partner:"N Kolay", status:"Teklif iletilecek", reason:"", notes:"", reminder:"", reminderType:"Ara" }); setModal(true); };
+  const openNewFromEmail = (email) => {
+    const normalized = String(email || "").trim().toLowerCase();
+    if (!normalized) return notify("Gönderen e-posta adresi bulunamadı.");
+    const existing = records.find(r => String(r.email || "").trim().toLowerCase() === normalized);
+    if (existing) return notify("Bu e-posta adresi zaten kayıtlı.");
+    setEditing(null);
+    setForm({ email: normalized, company: "", phone: "", revenue: "", provider: "", commission: "", website: "", partner: "N Kolay", status: "Teklif iletilecek", reason: "", notes: "", reminder: "", reminderType: "Ara" });
+    setModal(true);
+  };
   const openEdit = (r) => { setEditing(r.id); setForm({...r}); setModal(true); };
   const setField = (k,v) => setForm(f => ({...f,[k]:v}));
   const saveForm = async (e) => { e.preventDefault(); if (!form.email?.trim()) return notify("E-posta adresi zorunludur."); const next = editing ? records.map(r => r.id === editing ? {...r,...form} : r) : [{...form,id:crypto.randomUUID()},...records]; const saved=await save(next); if(!saved) return; if (!editing) setSelected(next[0].id); setModal(false); notify(editing ? "Firma bilgileri güncellendi." : "Yeni kayıt eklendi."); };
@@ -292,10 +312,10 @@ function App() {
           {mailLoading && <div className="empty-state"><Activity size={24}/><b>Gelen kutusu yükleniyor…</b></div>}
           {!mailLoading && mailError && <div className="inbox-error">{mailError}<button className="btn btn-secondary btn-small" onClick={loadInbox}>Tekrar dene</button></div>}
           {!mailLoading && !mailError && mailMessages.length===0 && <div className="empty-state"><Mail size={25}/><b>Gelen e-posta bulunamadı</b></div>}
-          <div className="inbox-message-list">{mailMessages.map((m,i)=><button key={m.uid||i} className={"inbox-message-row "+(m.unread?"unread":"")} onClick={()=>openInboxMessage(m)}><span className="inbox-unread-dot"/><span className="inbox-message-copy"><b>{typeof m.from === "string" ? m.from : (Array.isArray(m.from) ? m.from.map(v => v.address).filter(Boolean).join(", ") : (m.from?.text || m.from?.value?.map(v => v.address).filter(Boolean).join(", ") || m.from?.address || "")) || "Gönderen bilinmiyor"}</b><strong>{m.subject || "(Konu yok)"}</strong><small>{m.date ? new Date(m.date).toLocaleString("tr-TR",{dateStyle:"short",timeStyle:"short"}) : ""}</small></span></button>)}</div>
+          <div className="inbox-message-list">{mailMessages.map((m,i)=><button key={m.uid||i} className={"inbox-message-row "+(m.unread?"unread":"")} onClick={()=>openInboxMessage(m)}><span className="inbox-unread-dot"/><span className="inbox-message-copy"><b>{typeof m.from === "string" ? m.from : (Array.isArray(m.from) ? m.from.map(v => v.address).filter(Boolean).join(", ") : (m.from?.text || m.from?.value?.map(v => v.address).filter(Boolean).join(", ") || m.from?.address || "")) || "Gönderen bilinmiyor"}</b><strong>{m.subject || "(Konu yok)"}</strong><small>{m.date ? new Date(m.date).toLocaleString("tr-TR",{dateStyle:"short",timeStyle:"short"}) : ""}</small>{(() => { const email = extractEmailAddress(m.from); const exists = email && records.some(r => String(r.email || "").trim().toLowerCase() === email); return <small className={exists ? "mail-record-status exists" : "mail-record-status missing"}>{email ? (exists ? "Kayıt var" : "Kayıt yok") : "Adres bulunamadı"}</small>; })()}</span></button>)}</div>
         </div>
         <div className="inbox-detail-panel">
-          {mailDetailLoading ? <div className="empty-state"><Activity size={24}/><b>E-posta açılıyor…</b></div> : openedMail ? <><div className="inbox-detail-head"><div><span className="eyebrow">E-POSTA DETAYI</span><h2>{openedMail.subject || "(Konu yok)"}</h2></div><button className="btn btn-secondary btn-small" onClick={()=>setOpenedMail(null)}>Kapat</button></div><div className="inbox-meta"><div><b>Kimden</b><span>{typeof openedMail.from === "string" ? openedMail.from : (Array.isArray(openedMail.from) ? openedMail.from.map(v => v.address).filter(Boolean).join(", ") : (openedMail.from?.text || openedMail.from?.value?.map(v => v.address).filter(Boolean).join(", ") || openedMail.from?.address || "")) || "—"}</span></div><div><b>Kime</b><span>{typeof openedMail.to === "string" ? openedMail.to : (openedMail.to?.text || openedMail.to?.value?.map(v => [v.name, v.address].filter(Boolean).join(" ")).join(", ") || openedMail.to?.address || "—")}</span></div><div><b>Tarih</b><span>{openedMail.date ? new Date(openedMail.date).toLocaleString("tr-TR") : "—"}</span></div></div><div className="inbox-body">{openedMail.text || openedMail.html || openedMail.body || "Bu e-posta için metin içeriği bulunamadı."}</div></> : <div className="empty-state"><Mail size={30}/><b>Bir e-posta seçin</b><span>Mesajın içeriği burada görüntülenecek.</span></div>}
+          {mailDetailLoading ? <div className="empty-state"><Activity size={24}/><b>E-posta açılıyor…</b></div> : openedMail ? <><div className="inbox-detail-head"><div><span className="eyebrow">E-POSTA DETAYI</span><h2>{openedMail.subject || "(Konu yok)"}</h2></div><button className="btn btn-secondary btn-small" onClick={()=>setOpenedMail(null)}>Kapat</button></div><div className="inbox-meta"><div><b>Kimden</b><span>{typeof openedMail.from === "string" ? openedMail.from : (Array.isArray(openedMail.from) ? openedMail.from.map(v => v.address).filter(Boolean).join(", ") : (openedMail.from?.text || openedMail.from?.value?.map(v => v.address).filter(Boolean).join(", ") || openedMail.from?.address || "")) || "—"}</span></div><div><b>Kime</b><span>{typeof openedMail.to === "string" ? openedMail.to : (openedMail.to?.text || openedMail.to?.value?.map(v => [v.name, v.address].filter(Boolean).join(" ")).join(", ") || openedMail.to?.address || "—")}</span></div><div><b>Tarih</b><span>{openedMail.date ? new Date(openedMail.date).toLocaleString("tr-TR") : "—"}</span></div></div>{(() => { const email = extractEmailAddress(openedMail.from); const match = email && records.find(r => String(r.email || "").trim().toLowerCase() === email); return <div className="mail-record-check"><div><span className={match ? "mail-record-pill exists" : "mail-record-pill missing"}>{email ? (match ? "Kayıt var" : "Kayıt yok") : "Gönderen adresi alınamadı"}</span>{match && <span className="mail-record-company">{match.company || match.email}</span>}</div>{email && !match && <button className="btn btn-primary btn-small" onClick={() => openNewFromEmail(email)}><Plus size={14}/> Kayıt oluştur</button>}</div>; })()}<div className="inbox-body">{openedMail.text || openedMail.html || openedMail.body || "Bu e-posta için metin içeriği bulunamadı."}</div></> : <div className="empty-state"><Mail size={30}/><b>Bir e-posta seçin</b><span>Mesajın içeriği burada görüntülenecek.</span></div>}
         </div>
       </section> : activeTab==="contacts" ? <section className="workspace">
         <div className="list-panel"><div className="panel-head"><div><h2>Firma listesi</h2><span>{query.trim() ? filtered.length + " eşleşen kayıt" : "Arama yapıldığında eşleşen firmalar gösterilir"}</span></div><button className="icon-btn" onClick={exportCsv} title="Dışa aktar"><Download size={17}/></button></div>
