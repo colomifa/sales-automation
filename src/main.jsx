@@ -56,7 +56,17 @@ function App() {
       .finally(() => { if (live) setAuthLoading(false); });
     return () => { live = false; };
   }, []);
-  const closeMailTest = () => { setMailTestOpen(false); setMailTestPassword(""); setMailTestResult(null); setMailDiagResult(null); };\n  const diagnoseMailServer = async () => {\n    setMailDiagBusy(true); setMailDiagResult(null);\n    try {\n      const response = await fetch("/api/mail/diagnostics");\n      const data = await response.json().catch(() => ({}));\n      const details = ["DNS: " + (data.dns || []).join(", "), "TCP: " + (data.tcp || "başarısız"), "TLS: " + (data.tls || "başarısız"), "IMAP: " + (data.imapGreeting || data.error?.message || "yanıt alınamadı"), data.certificateCN ? "Sertifika: " + data.certificateCN : ""].filter(Boolean).join(" · ");\n      setMailDiagResult({ok:!!data.ok,text:(data.ok?"Railway sunucusundan IMAP erişimi başarılı. ":"Railway sunucusundan IMAP erişimi başarısız. ")+details});\n    } catch(error) { setMailDiagResult({ok:false,text:error.message || "Tanılama isteği başarısız."}); }\n    finally { setMailDiagBusy(false); }\n  };
+  const closeMailTest = () => { setMailTestOpen(false); setMailTestPassword(""); setMailTestResult(null); setMailDiagResult(null); };
+  const diagnoseMailServer = async () => {
+    setMailDiagBusy(true); setMailDiagResult(null);
+    try {
+      const response = await fetch("/api/mail/diagnostics");
+      const data = await response.json().catch(() => ({}));
+      const details = ["DNS: " + (data.dns || []).join(", "), "TCP: " + (data.tcp || "başarısız"), "TLS: " + (data.tls || "başarısız"), "IMAP: " + (data.imapGreeting || data.error?.message || "yanıt alınamadı"), data.certificateCN ? "Sertifika: " + data.certificateCN : ""].filter(Boolean).join(" · ");
+      setMailDiagResult({ok:!!data.ok,text:(data.ok?"Railway sunucusundan IMAP erişimi başarılı. ":"Railway sunucusundan IMAP erişimi başarısız. ")+details});
+    } catch(error) { setMailDiagResult({ok:false,text:error.message || "Tanılama isteği başarısız."}); }
+    finally { setMailDiagBusy(false); }
+  };
   const testMailConnection = async (e) => {
     e.preventDefault(); setMailTestBusy(true); setMailTestResult(null);
     try {
