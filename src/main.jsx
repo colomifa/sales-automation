@@ -42,6 +42,12 @@ function App() {
   const [mailDiagBusy, setMailDiagBusy] = useState(false);
   const [mailDiagResult, setMailDiagResult] = useState(null);
   const [mailTestResult, setMailTestResult] = useState(null);
+  const [mailMessages, setMailMessages] = useState([]);
+  const [mailLoading, setMailLoading] = useState(false);
+  const [mailError, setMailError] = useState("");
+  const [openedMail, setOpenedMail] = useState(null);
+  const [mailDetailLoading, setMailDetailLoading] = useState(false);
+
   useEffect(() => {
     let live = true;
     fetch("/api/auth/session").then(r => r.json()).then(session => {
@@ -56,6 +62,32 @@ function App() {
       .finally(() => { if (live) setAuthLoading(false); });
     return () => { live = false; };
   }, []);
+
+  const loadInbox = async () => {
+    setMailLoading(true); setMailError("");
+    try {
+      const response = await fetch("/api/mail/inbox?limit=50");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Gelen kutusu alınamadı.");
+      setMailMessages(Array.isArray(data.messages) ? data.messages : []);
+    } catch (error) { setMailError(error.message || "Gelen kutusu alınamadı."); }
+    finally { setMailLoading(false); }
+  };
+  const openInboxMessage = async (message) => {
+    setOpenedMail(null); setMailDetailLoading(true); setMailError("");
+    try {
+      const response = await fetch("/api/mail/message/" + encodeURIComponent(message.uid));
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "E-posta açılamadı.");
+      setOpenedMail(data);
+      if (message.unread) {
+        fetch("/api/mail/message/" + encodeURIComponent(message.uid) + "/seen", { method: "POST" }).catch(() => {});
+        setMailMessages(items => items.map(item => item.uid === message.uid ? { ...item, unread: false } : item));
+      }
+    } catch (error) { setMailError(error.message || "E-posta açılamadı."); }
+    finally { setMailDetailLoading(false); }
+  };
+  useEffect(() => { if (authenticated && activeTab === "inbox") loadInbox(); }, [authenticated, activeTab]);
   const closeMailTest = () => { setMailTestOpen(false); setMailTestPassword(""); setMailTestResult(null); setMailDiagResult(null); };
   const diagnoseMailServer = async () => {
     setMailDiagBusy(true); setMailDiagResult(null);
@@ -237,7 +269,7 @@ function App() {
     } catch (error) { setAuthError(error.message || "Giriş başarısız."); }
   };
   const logout = async () => { await fetch("/api/auth/logout",{method:"POST"}); setAuthenticated(false); setRecords([]); };
-  const nav = [{id:"overview",label:"Genel Bakış",icon:LayoutDashboard},{id:"contacts",label:"Firma & E-postalar",icon:Users},{id:"reminders",label:"Hatırlatmalar",icon:CalendarClock}];
+  const nav = [{id:"overview",label:"Genel Bakış",icon:LayoutDashboard},{id:"contacts",label:"Firma & E-postalar",icon:Users},{id:"inbox",label:"Gelen Kutusu",icon:Mail},{id:"reminders",label:"Hatırlatmalar",icon:CalendarClock}];
   if (authLoading) return <div className="login-page"><div className="login-card"><div className="brand-mark"><Activity size={19}/></div><h1>Salesdesk CRM</h1><p>Güvenli oturum hazırlanıyor…</p></div></div>;
   if (!authenticated) return <div className="login-page"><form className="login-card" onSubmit={login}><div className="brand-mark"><Activity size={19}/></div><h1>Salesdesk CRM</h1><p>Devam etmek için yönetici şifrenizi girin.</p><label className="field"><span>Yönetici şifresi</span><input type="password" autoComplete="current-password" value={loginPassword} onChange={e=>setLoginPassword(e.target.value)} required autoFocus /></label>{authError&&<div className="auth-error">{authError}</div>}<button className="btn btn-primary" type="submit">Giriş yap</button></form></div>;
   return <div className="app-shell">
@@ -247,14 +279,25 @@ function App() {
       <div className="top-actions"><button className="icon-btn" title="Gelen kutusu bağlantısı" onClick={()=>setMailTestOpen(true)}><Mail size={18}/></button><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
     </header>
     <main className="main-content">
-      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" onClick={()=>setMailTestOpen(true)}><Mail size={16}/> E-posta bağlantısı</button><button className="btn btn-secondary" disabled={importing} onClick={()=>fileRef.current?.click()}><Upload size={16}/> {importing ? "Liste yükleniyor…" : "Liste yükle"}</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/></div></div>
+      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="inbox"?"GELEN KUTUSU":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="inbox"?"Gelen Kutusu":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" onClick={()=>setMailTestOpen(true)}><Mail size={16}/> E-posta bağlantısı</button><button className="btn btn-secondary" disabled={importing} onClick={()=>fileRef.current?.click()}><Upload size={16}/> {importing ? "Liste yükleniyor…" : "Liste yükle"}</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/></div></div>
       <section className="stats-grid">
         <div className="stat-card"><div className="stat-top"><span>Toplam firma</span><span className="stat-icon blue"><Building2 size={17}/></span></div><strong>{counts.total}</strong><small>Kayıtlı firma ve e-posta</small></div>
         <div className="stat-card"><div className="stat-top"><span>Teklif iletildi</span><span className="stat-icon violet"><Mail size={17}/></span></div><strong>{counts.offered}</strong><small>Geri dönüş bekleniyor</small></div>
         <div className="stat-card"><div className="stat-top"><span>Aktif müşteriler</span><span className="stat-icon green"><Check size={17}/></span></div><strong>{counts.active}</strong><small>Aktif iş ortaklıkları</small></div>
         <div className="stat-card"><div className="stat-top"><span>Hatırlatmalar</span><span className="stat-icon orange"><Bell size={17}/></span></div><strong>{counts.reminders}</strong><small>Planlanmış takip işlemi</small></div>
       </section>
-      {activeTab==="contacts" ? <section className="workspace">
+      {activeTab==="inbox" ? <section className="inbox-workspace">
+        <div className="inbox-list-panel">
+          <div className="panel-head"><div><h2>Gelen e-postalar</h2><span>{mailMessages.length} mesaj · Son 50 e-posta</span></div><button className="btn btn-secondary btn-small" onClick={loadInbox} disabled={mailLoading}><Activity size={14}/> Yenile</button></div>
+          {mailLoading && <div className="empty-state"><Activity size={24}/><b>Gelen kutusu yükleniyor…</b></div>}
+          {!mailLoading && mailError && <div className="inbox-error">{mailError}<button className="btn btn-secondary btn-small" onClick={loadInbox}>Tekrar dene</button></div>}
+          {!mailLoading && !mailError && mailMessages.length===0 && <div className="empty-state"><Mail size={25}/><b>Gelen e-posta bulunamadı</b></div>}
+          <div className="inbox-message-list">{mailMessages.map((m,i)=><button key={m.uid||i} className={"inbox-message-row "+(m.unread?"unread":"")} onClick={()=>openInboxMessage(m)}><span className="inbox-unread-dot"/><span className="inbox-message-copy"><b>{m.from?.name || m.from || "Gönderen bilinmiyor"}</b><strong>{m.subject || "(Konu yok)"}</strong><small>{m.date ? new Date(m.date).toLocaleString("tr-TR",{dateStyle:"short",timeStyle:"short"}) : ""}</small></span></button>)}</div>
+        </div>
+        <div className="inbox-detail-panel">
+          {mailDetailLoading ? <div className="empty-state"><Activity size={24}/><b>E-posta açılıyor…</b></div> : openedMail ? <><div className="inbox-detail-head"><div><span className="eyebrow">E-POSTA DETAYI</span><h2>{openedMail.subject || "(Konu yok)"}</h2></div><button className="btn btn-secondary btn-small" onClick={()=>setOpenedMail(null)}>Kapat</button></div><div className="inbox-meta"><div><b>Kimden</b><span>{openedMail.from?.text || openedMail.from?.address || openedMail.from || "—"}</span></div><div><b>Kime</b><span>{openedMail.to?.text || openedMail.to?.address || openedMail.to || "—"}</span></div><div><b>Tarih</b><span>{openedMail.date ? new Date(openedMail.date).toLocaleString("tr-TR") : "—"}</span></div></div><div className="inbox-body">{openedMail.text || openedMail.html || openedMail.body || "Bu e-posta için metin içeriği bulunamadı."}</div></> : <div className="empty-state"><Mail size={30}/><b>Bir e-posta seçin</b><span>Mesajın içeriği burada görüntülenecek.</span></div>}
+        </div>
+      </section> : activeTab==="contacts" ? <section className="workspace">
         <div className="list-panel"><div className="panel-head"><div><h2>Firma listesi</h2><span>{query.trim() ? filtered.length + " eşleşen kayıt" : "Arama yapıldığında eşleşen firmalar gösterilir"}</span></div><button className="icon-btn" onClick={exportCsv} title="Dışa aktar"><Download size={17}/></button></div>
           <div className="search-box"><Search size={17}/><input placeholder="Firma, e-posta veya telefon ara..." value={query} onChange={e=>{setQuery(e.target.value);setVisibleCount(100);}}/>{query&&<button onClick={()=>setQuery("")}><X size={14}/></button>}</div>
           <div className="filter-row"><label><Filter size={14}/><select value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setVisibleCount(100);}}><option>Tümü</option>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></label><label><ListFilter size={14}/><select value={partnerFilter} onChange={e=>{setPartnerFilter(e.target.value);setVisibleCount(100);}}><option>Tümü</option>{PARTNERS.map(p=><option key={p}>{p}</option>)}</select></label></div>
