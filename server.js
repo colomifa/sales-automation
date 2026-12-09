@@ -25,7 +25,7 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
-app.use(express.json({ limit: "50mb" }));
+app.use(express.json({ limit: "150mb" }));
 
 const ADMIN_PASSWORD = process.env.CRM_ADMIN_PASSWORD;
 const sessions = new Map();
@@ -277,7 +277,7 @@ app.get("/api/contacts", requireAuth, async (_req, res) => {
 app.put("/api/contacts", requireAuth, async (req, res) => {
   if (!Array.isArray(req.body?.records)) return res.status(400).json({ error: "records dizisi gerekli." });
   const records = req.body.records;
-  if (records.length > 20000) return res.status(413).json({ error: "Tek seferde en fazla 20.000 kayıt gönderilebilir." });
+  if (records.length > 100000) return res.status(413).json({ error: "Tek seferde en fazla 100.000 kayıt gönderilebilir." });
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
