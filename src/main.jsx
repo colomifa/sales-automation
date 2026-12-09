@@ -66,7 +66,7 @@ function App() {
   const loadInbox = async () => {
     setMailLoading(true); setMailError("");
     try {
-      const response = await fetch("/api/mail/inbox?limit=50");
+      const response = await fetch("/api/mail/inbox?limit=50", { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Gelen kutusu alınamadı.");
       setMailMessages(Array.isArray(data.messages) ? data.messages : []);
@@ -76,7 +76,7 @@ function App() {
   const openInboxMessage = async (message) => {
     setOpenedMail(null); setMailDetailLoading(true); setMailError("");
     try {
-      const response = await fetch("/api/mail/message/" + encodeURIComponent(message.uid));
+      const response = await fetch("/api/mail/message/" + encodeURIComponent(message.uid), { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "E-posta açılamadı.");
       setOpenedMail(data);
