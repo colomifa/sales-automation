@@ -58,14 +58,14 @@ function App() {
   const importFile = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     let rows = [];
-    if (/\\.xlsx?$/i.test(file.name)) {
+    if (/\.xlsx?$/i.test(file.name)) {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }).map(row => row.map(value => String(value).trim()));
     } else {
-      const text = (await file.text()).replace(/^\\uFEFF/, "");
-      const lines = text.split(/\\r?\\n/).filter(Boolean);
-      const delimiter = lines[0]?.includes(";") ? ";" : lines[0]?.includes("\\t") ? "\\t" : ",";
+      const text = (await file.text()).replace(/^\uFEFF/, "");
+      const lines = text.split(/\r?\n/).filter(Boolean);
+      const delimiter = lines[0]?.includes(";") ? ";" : lines[0]?.includes("\t") ? "\t" : ",";
       rows = lines.map(line => line.split(delimiter).map(value => value.trim().replace(/^["']|["']$/g, "")));
     }
     if (!rows.length) { notify("Dosyada aktarılacak satır bulunamadı."); return; }
