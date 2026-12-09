@@ -80,41 +80,90 @@ function App() {
     try {
       if (file.size > 40 * 1024 * 1024) throw new Error("Dosya boyutu 40 MB sınırını aşıyor.");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
-      const firstSheet = workbook.SheetNames[0];
-      if (!firstSheet) throw new Error("Dosyada okunabilir sayfa bulunamadı.");
-      const rows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { header: 1, defval: "", raw: false });
-      if (rows.length < 2) throw new Error("Dosyada başlık dışında aktarılacak satır bulunamadı.");
-
-      const normalize = value => String(value ?? "").trim().toLocaleLowerCase("tr-TR").replace(/[\\s._-]+/g, "");
-      const headers = rows[0].map(normalize);
-      const findColumn = aliases => headers.findIndex(header => aliases.some(alias => header.includes(alias)));
-      const emailI = findColumn(["eposta", "email", "mail"]);
-      const companyI = findColumn(["firma", "şirket", "sirket", "company", "unvan", "ticariunvan"]);
-      const phoneI = findColumn(["telefon", "phone", "tel", "gsm"]);
-      const websiteI = findColumn(["website", "websitesi", "web", "site", "internetadresi"]);
-      if (emailI < 0) throw new Error("E-posta sütunu bulunamadı. Sütun başlığı E-posta, Email veya Mail olmalı.");
-
-      const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+      const normalize = value => String(value ?? "").trim().toLocaleLowerCase("tr-TR")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i")
+        .replace(/[^a-z0-9]/g, "");
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const aliases = {
+        email: ["email","eposta","epostasi","mail","emailadresi","epostaadresi","elektronikposta","iletisimmail","kurumsalmail"],
+        company: ["firma","firmadi","sirket","sirketadi","company","companyname","kurum","kurumadi","ticariunvan","firmaunvani","kurumunvani","isletmeadi","marka","brand"],
+        phone: ["telefon","telefonno","telefonnumarasi","phone","phonenumber","tel","gsm","ceptelefonu","mobile","mobil","iletisimtelefonu","yetkilitelefonu"],
+        revenue: ["ciro","yillikciro","aylikciro","cirohacmi","hacim","islemhacmi","yillikhacim","volume","revenue","turnover","satishacmi"],
+        provider: ["odemekurulusu","odemesaglayici","mevcutodemekurulusu","sanalpos","posfirmasi","poskurulusu","paymentprovider","provider","mevcutbanka","banka"],
+        commission: ["komisyon","komisyonorani","oran","commission","commissionrate","posorani","mevcutoran","mevcutkomisyon"],
+        website: ["website","websitesi","web","site","internetadresi","domain","alanadi","url"],
+        notes: ["not","notlar","aciklama","detay","detaylar","notes","description","yorum","sonuc","gorüsmenotu"],
+        contactTitle: ["unvan","gorev","pozisyon","yetki","yetkiliunvani","kisigorevi","jobtitle","title","position","contacttitle"],
+        contactName: ["yetkiliadi","ilgilikisi","adsoyad","contact","contactname","person","fullname","isim"]
+      };
+      const findColumn = (headers, keys) => headers.findIndex(h => keys.some(k => h === normalize(k) || h.includes(normalize(k))));
+      const allSheets = workbook.SheetNames.map(sheetName => ({
+        sheetName,
+        rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false })
+      })).filter(s => s.rows.length);
+      if (!allSheets.length) throw new Error("Dosyada okunabilir veri bulunamadı.");
       const seen = new Set(records.map(r => String(r.email || "").trim().toLocaleLowerCase("tr-TR")));
       const imported = [];
-      let invalid = 0;
-      let duplicates = 0;
-      for (const row of rows.slice(1)) {
-        const email = String(row[emailI] ?? "").trim().toLocaleLowerCase("tr-TR");
-        if (!email) continue;
-        if (!emailPattern.test(email)) { invalid++; continue; }
-        if (seen.has(email)) { duplicates++; continue; }
-        seen.add(email);
-        imported.push({
-          id: crypto.randomUUID(),
-          email,
-          company: companyI >= 0 ? String(row[companyI] ?? "").trim() : "",
-          phone: phoneI >= 0 ? String(row[phoneI] ?? "").trim() : "",
-          website: websiteI >= 0 ? String(row[websiteI] ?? "").trim() : "",
-          revenue: "", provider: "", commission: "", partner: "N Kolay",
-          status: "Teklif iletilecek", reason: "", notes: "", reminder: "", reminderType: "Ara"
-        });
+      let invalid = 0, duplicates = 0, skipped = 0, detectedSheets = 0;
+
+      for (const { rows } of allSheets) {
+        let headerRowIndex = 0;
+        let headers = (rows[0] || []).map(normalize);
+        let emailI = findColumn(headers, aliases.email);
+        if (emailI < 0) {
+          for (let i = 1; i < Math.min(rows.length, 8); i++) {
+            const candidate = (rows[i] || []).map(normalize);
+            const idx = findColumn(candidate, aliases.email);
+            if (idx >= 0) { emailI = idx; headerRowIndex = i; headers = candidate; break; }
+          }
+        }
+        if (emailI < 0) {
+          const scanRows = rows.slice(0, Math.min(rows.length, 30));
+          const width = Math.max(0, ...scanRows.map(r => r.length));
+          let bestIndex = -1, bestCount = 0;
+          for (let col = 0; col < width; col++) {
+            const count = scanRows.filter(r => emailPattern.test(String(r[col] ?? "").trim())).length;
+            if (count > bestCount) { bestCount = count; bestIndex = col; }
+          }
+          if (bestIndex >= 0 && bestCount > 0) { emailI = bestIndex; headerRowIndex = -1; headers = []; }
+        }
+        if (emailI < 0) { skipped++; continue; }
+        detectedSheets++;
+        const columns = {};
+        for (const key of Object.keys(aliases)) columns[key] = headers.length ? findColumn(headers, aliases[key]) : -1;
+        columns.email = emailI;
+        const unknownHeaders = headerRowIndex >= 0 ? headers.map((h, i) => ({ h, i }))
+          .filter(x => x.h && !Object.entries(aliases).some(([key, list]) => key !== "email" && list.some(a => x.h === normalize(a) || x.h.includes(normalize(a))))) : [];
+        const startRow = headerRowIndex >= 0 ? headerRowIndex + 1 : 0;
+        for (const row of rows.slice(startRow)) {
+          const rawEmail = String(row[emailI] ?? "").trim().toLocaleLowerCase("tr-TR");
+          if (!rawEmail) continue;
+          const emailMatches = rawEmail.match(/[a-z0-9.!#$%&'*+/=?^_{}|~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi) || [];
+          if (!emailMatches.length) { invalid++; continue; }
+          for (const matchedEmail of emailMatches) {
+            const email = matchedEmail.toLowerCase();
+            if (!emailPattern.test(email)) { invalid++; continue; }
+            if (seen.has(email)) { duplicates++; continue; }
+            seen.add(email);
+            const value = key => columns[key] >= 0 ? String(row[columns[key]] ?? "").trim() : "";
+            const notes = [];
+            if (value("notes")) notes.push(value("notes"));
+            if (value("contactName")) notes.push("Yetkili kişi: " + value("contactName"));
+            if (value("contactTitle")) notes.push("Ünvan / görev: " + value("contactTitle"));
+            for (const {i} of unknownHeaders) {
+              const cell = String(row[i] ?? "").trim();
+              if (cell && i !== emailI) notes.push(String(rows[headerRowIndex][i]).trim() + ": " + cell);
+            }
+            imported.push({
+              id: crypto.randomUUID(), email, company: value("company"), phone: value("phone"),
+              revenue: value("revenue"), provider: value("provider"), commission: value("commission"),
+              website: value("website"), partner: "N Kolay", status: "Teklif iletilecek",
+              reason: "", notes: notes.join("\n"), reminder: "", reminderType: "Ara"
+            });
+          }
+        }
       }
+      if (!detectedSheets) throw new Error("Dosyada e-posta adresi içeren bir sütun veya satır bulamadım.");
       if (imported.length > 20000) throw new Error("Tek seferde en fazla 20.000 e-posta aktarılabilir.");
       if (!imported.length) {
         notify("Yeni e-posta bulunamadı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + ".");
@@ -123,9 +172,9 @@ function App() {
       const saved = await save([...imported, ...records]);
       if (!saved) return;
       setSelected(imported[0].id);
-      notify(imported.length + " e-posta aktarıldı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + ".");
+      notify(imported.length + " e-posta aktarıldı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + (skipped ? ". E-posta sütunu bulunamayan sayfa: " + skipped : "") + ".");
     } catch (error) {
-      notify(error?.message || "Dosya okunamadı. CSV veya Excel dosyasını kontrol edin.");
+      notify(error?.message || "Dosya okunamadı. Excel veya CSV dosyasını kontrol edin.");
     } finally {
       setImporting(false);
       e.target.value = "";
