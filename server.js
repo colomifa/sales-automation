@@ -35,7 +35,7 @@ function signSession(expiresAt) {
 function authenticated(req) {
   if (!ADMIN_PASSWORD) return false;
   const cookie = req.headers.cookie || "";
-  const match = cookie.match(/(?:^|;\\s*)crm_session=([^;]+)/);
+  const match = cookie.match(/(?:^|;\s*)crm_session=([^;]+)/);
   if (!match) return false;
   const [expires, signature] = decodeURIComponent(match[1]).split(".");
   const expiry = Number(expires);
