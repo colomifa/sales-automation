@@ -265,7 +265,7 @@ function App() {
         }
       }
       if (!detectedSheets) throw new Error("Dosyada e-posta adresi içeren bir sütun veya satır bulamadım.");
-      if (imported.length > 20000) throw new Error("Tek seferde en fazla 20.000 e-posta aktarılabilir.");
+      if (imported.length > 100000) throw new Error("Tek seferde en fazla 100.000 e-posta aktarılabilir.");
       if (!imported.length) {
         notify("Yeni e-posta bulunamadı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + ".");
         return;
