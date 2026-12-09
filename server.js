@@ -2,6 +2,8 @@ import express from "express";
 import pg from "pg";
 import path from "node:path";
 import crypto from "node:crypto";
+import tls from "node:tls";
+import { lookup } from "node:dns/promises";
 import { ImapFlow } from "imapflow";
 import { fileURLToPath } from "node:url";
 
@@ -117,6 +119,61 @@ app.get("/api/health", async (_req, res) => {
   catch (error) { res.status(503).json({ ok: false, error: "Database unavailable" }); }
 });
 
+
+
+app.get("/api/mail/diagnostics", requireAuth, async (_req, res) => {
+  const host = "pm.paynkolay.com.tr";
+  const port = 993;
+  let addresses = [];
+  try {
+    addresses = (await lookup(host, { all: true, verbatim: true })).map(item => item.address);
+  } catch (error) {
+    return res.status(502).json({ ok: false, stage: "dns", error: "DNS çözümlemesi başarısız.", code: error?.code || "DNS_ERROR" });
+  }
+
+  const result = await new Promise(resolve => {
+    let tcpConnected = false;
+    let tlsConnected = false;
+    let greeting = "";
+    let settled = false;
+    const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: true, timeout: 10000 });
+    const finish = (error = null) => {
+      if (settled) return;
+      settled = true;
+      const certificate = tlsConnected ? socket.getPeerCertificate() : null;
+      socket.destroy();
+      resolve({
+        tcpConnected,
+        tlsConnected,
+        greeting: greeting.trim().slice(0, 200),
+        certificateCN: certificate?.subject?.CN || null,
+        error: error ? { code: error.code || "TLS_ERROR", message: String(error.message || "Bağlantı hatası").slice(0, 180) } : null
+      });
+    };
+    socket.on("connect", () => { tcpConnected = true; });
+    socket.on("secureConnect", () => { tlsConnected = true; });
+    socket.on("data", chunk => {
+      greeting += chunk.toString("utf8");
+      if (greeting.includes("\\n")) finish();
+    });
+    socket.on("timeout", () => finish(Object.assign(new Error("Bağlantı zaman aşımı"), { code: "ETIMEDOUT" })));
+    socket.on("error", finish);
+    socket.on("end", () => finish());
+  });
+
+  const ok = result.tcpConnected && result.tlsConnected && /^\\* OK/i.test(result.greeting);
+  res.status(ok ? 200 : 502).json({
+    ok,
+    host,
+    port,
+    dns: addresses,
+    tcp: result.tcpConnected ? "connected" : "failed",
+    tls: result.tlsConnected ? "connected" : "failed",
+    certificateCN: result.certificateCN,
+    imapGreeting: result.greeting || null,
+    error: result.error
+  });
+});
 
 app.post("/api/mail/test", requireAuth, async (req, res) => {
   const user = String(req.body?.user || "").trim();
