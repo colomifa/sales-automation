@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import * as XLSX from "xlsx";
 import { createRoot } from "react-dom/client";
 import { Activity, ArrowDownUp, Bell, Building2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Download, FileSpreadsheet, Filter, Globe2, LayoutDashboard, ListFilter, Mail, MoreHorizontal, Plus, Search, Settings2, SlidersHorizontal, Upload, Users, X, Phone, Wallet, Pencil, Trash2, ExternalLink, Menu } from "lucide-react";
 import "./styles.css";
@@ -27,7 +28,24 @@ function App() {
   const fileRef = useRef(null);
   const [form, setForm] = useState({});
   const [toast, setToast] = useState("");
-  useEffect(() => { let live = true; fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => { if (!live) return; setRecords(data); localStorage.setItem("sales-crm-records", JSON.stringify(data)); if (data.length) setSelected(data[0].id); }).catch(() => { if (live) setToast("Sunucu bağlantısı kurulamadı; kayıtlar yerel kopyadan gösteriliyor."); }); return () => { live = false; }; }, []);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loginPassword, setLoginPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  useEffect(() => {
+    let live = true;
+    fetch("/api/auth/session").then(r => r.json()).then(session => {
+      if (!live) return;
+      setAuthenticated(!!session.authenticated);
+      if (session.authenticated) return fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => {
+        if (!live) return;
+        setRecords(data); localStorage.setItem("sales-crm-records", JSON.stringify(data));
+        if (data.length) setSelected(data[0].id);
+      });
+    }).catch(() => { if (live) setAuthError("Sunucuya bağlanılamadı. Biraz sonra tekrar deneyin."); })
+      .finally(() => { if (live) setAuthLoading(false); });
+    return () => { live = false; };
+  }, []);
   const save = (next) => { setRecords(next); localStorage.setItem("sales-crm-records", JSON.stringify(next)); fetch("/api/contacts", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ records: next }) }).then(async r => { if (!r.ok) throw new Error("save failed"); const data = await r.json(); setRecords(data.records || next); localStorage.setItem("sales-crm-records", JSON.stringify(data.records || next)); }).catch(() => setToast("Sunucuya kaydedilemedi. Bağlantıyı kontrol edin.")); };
   const filtered = useMemo(() => records.filter(r => (statusFilter === "Tümü" || r.status === statusFilter) && (partnerFilter === "Tümü" || r.partner === partnerFilter) && [r.email,r.company,r.phone].join(" ").toLowerCase().includes(query.toLowerCase())), [records, statusFilter, partnerFilter, query]);
   const current = records.find(r => r.id === selected) || filtered[0] || records[0];
@@ -37,18 +55,54 @@ function App() {
   const openEdit = (r) => { setEditing(r.id); setForm({...r}); setModal(true); };
   const setField = (k,v) => setForm(f => ({...f,[k]:v}));
   const saveForm = (e) => { e.preventDefault(); if (!form.email?.trim()) return notify("E-posta adresi zorunludur."); const next = editing ? records.map(r => r.id === editing ? {...r,...form} : r) : [{...form,id:Date.now()},...records]; save(next); if (!editing) setSelected(next[0].id); setModal(false); notify(editing ? "Firma bilgileri güncellendi." : "Yeni kayıt eklendi."); };
-  const importFile = async (e) => { const file = e.target.files?.[0]; if (!file) return; const text = await file.text(); const rows = text.replace(/^\uFEFF/,"").split(/\r?\n/).filter(Boolean); const delimiter = rows[0].includes(";") ? ";" : rows[0].includes("\t") ? "\t" : ","; const headers = rows[0].split(delimiter).map(x=>x.trim().toLowerCase()); const idx = (...keys) => headers.findIndex(h=>keys.some(k=>h.includes(k))); const emailI=idx("e-posta","email","mail"), companyI=idx("firma","şirket","company","unvan"), phoneI=idx("telefon","phone","tel"), websiteI=idx("web","site","website"); let added=0; const parsed=rows.slice(1).map(line=>line.split(delimiter).map(x=>x.trim().replace(/^["']|["']$/g,""))).filter(cols=>cols[emailI] && cols[emailI].includes("@")).map(cols=>({id:Date.now()+Math.random(),email:cols[emailI],company:cols[companyI]||"",phone:cols[phoneI]||"",website:cols[websiteI]||"",revenue:"",provider:"",commission:"",partner:"N Kolay",status:"Teklif iletilecek",reason:"",notes:"",reminder:"",reminderType:"Ara"})); const seen=new Set(records.map(r=>r.email.toLowerCase())); const unique=parsed.filter(r=>!seen.has(r.email.toLowerCase()) && (seen.add(r.email.toLowerCase()),true)); added=unique.length; save([...unique,...records]); notify(added+" yeni e-posta içe aktarıldı."); e.target.value=""; };
+  const importFile = async (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    let rows = [];
+    if (/\\.xlsx?$/i.test(file.name)) {
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" }).map(row => row.map(value => String(value).trim()));
+    } else {
+      const text = (await file.text()).replace(/^\\uFEFF/, "");
+      const lines = text.split(/\\r?\\n/).filter(Boolean);
+      const delimiter = lines[0]?.includes(";") ? ";" : lines[0]?.includes("\\t") ? "\\t" : ",";
+      rows = lines.map(line => line.split(delimiter).map(value => value.trim().replace(/^["']|["']$/g, "")));
+    }
+    if (!rows.length) { notify("Dosyada aktarılacak satır bulunamadı."); return; }
+    const headers = rows[0].map(x => String(x).trim().toLocaleLowerCase("tr-TR"));
+    const idx = (...keys) => headers.findIndex(h => keys.some(k => h.includes(k)));
+    const emailI=idx("e-posta","eposta","email","mail"), companyI=idx("firma","şirket","company","unvan"), phoneI=idx("telefon","phone","tel"), websiteI=idx("web","site","website");
+    if (emailI < 0) { notify("Dosyada e-posta sütunu bulunamadı."); e.target.value=""; return; }
+    const parsed=rows.slice(1).filter(cols => cols[emailI] && String(cols[emailI]).includes("@")).map(cols=>({id:String(Date.now()+Math.random()),email:String(cols[emailI]).trim(),company:cols[companyI]||"",phone:cols[phoneI]||"",website:cols[websiteI]||"",revenue:"",provider:"",commission:"",partner:"N Kolay",status:"Teklif iletilecek",reason:"",notes:"",reminder:"",reminderType:"Ara"}));
+    const seen=new Set(records.map(r=>r.email.toLowerCase()));
+    const unique=parsed.filter(r=>!seen.has(r.email.toLowerCase()) && (seen.add(r.email.toLowerCase()),true));
+    save([...unique,...records]); notify(unique.length+" yeni e-posta içe aktarıldı."); e.target.value="";
+  };
   const exportCsv = () => { const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"]; const csv=[cols.join(";"),...records.map(r=>cols.map(c=>'"'+String(r[c]||"").replaceAll('"','""')+'"').join(";"))].join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"})); a.download="crm-firmalar.csv"; a.click(); URL.revokeObjectURL(a.href); };
   const remove = () => { if(!current || !confirm(current.email+" kaydı silinsin mi?")) return; const next=records.filter(r=>r.id!==current.id); save(next); setSelected(next[0]?.id); notify("Kayıt silindi."); };
+  const login = async (e) => {
+    e.preventDefault(); setAuthError("");
+    try {
+      const response = await fetch("/api/auth/login", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({password:loginPassword}) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Giriş yapılamadı.");
+      setAuthenticated(true); setLoginPassword("");
+      const list = await fetch("/api/contacts").then(r=>r.json());
+      setRecords(list); localStorage.setItem("sales-crm-records",JSON.stringify(list)); if(list.length)setSelected(list[0].id);
+    } catch (error) { setAuthError(error.message || "Giriş başarısız."); }
+  };
+  const logout = async () => { await fetch("/api/auth/logout",{method:"POST"}); setAuthenticated(false); setRecords([]); };
   const nav = [{id:"overview",label:"Genel Bakış",icon:LayoutDashboard},{id:"contacts",label:"Firma & E-postalar",icon:Users},{id:"reminders",label:"Hatırlatmalar",icon:CalendarClock}];
+  if (authLoading) return <div className="login-page"><div className="login-card"><div className="brand-mark"><Activity size={19}/></div><h1>Salesdesk CRM</h1><p>Güvenli oturum hazırlanıyor…</p></div></div>;
+  if (!authenticated) return <div className="login-page"><form className="login-card" onSubmit={login}><div className="brand-mark"><Activity size={19}/></div><h1>Salesdesk CRM</h1><p>Devam etmek için yönetici şifrenizi girin.</p><label className="field"><span>Yönetici şifresi</span><input type="password" autoComplete="current-password" value={loginPassword} onChange={e=>setLoginPassword(e.target.value)} required autoFocus /></label>{authError&&<div className="auth-error">{authError}</div>}<button className="btn btn-primary" type="submit">Giriş yap</button></form></div>;
   return <div className="app-shell">
     <header className="topbar"><div className="brand"><div className="brand-mark"><Activity size={19}/></div><span>sales<span className="brand-light">desk</span></span><span className="brand-tag">CRM</span></div>
       <button className="mobile-toggle icon-btn" onClick={()=>setMobileMenu(!mobileMenu)}><Menu size={20}/></button>
       <nav className={mobileMenu?"main-nav show":"main-nav"}>{nav.map(n=><button key={n.id} className={activeTab===n.id?"nav-item active":"nav-item"} onClick={()=>{setActiveTab(n.id);setMobileMenu(false);}}><n.icon size={17}/>{n.label}</button>)}</nav>
-      <div className="top-actions"><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><div className="avatar">SA</div></div>
+      <div className="top-actions"><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
     </header>
     <main className="main-content">
-      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" onClick={()=>fileRef.current?.click()}><Upload size={16}/> Liste yükle</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt" hidden onChange={importFile}/></div></div>
+      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" onClick={()=>fileRef.current?.click()}><Upload size={16}/> Liste yükle</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/></div></div>
       <section className="stats-grid">
         <div className="stat-card"><div className="stat-top"><span>Toplam firma</span><span className="stat-icon blue"><Building2 size={17}/></span></div><strong>{counts.total}</strong><small>Kayıtlı firma ve e-posta</small></div>
         <div className="stat-card"><div className="stat-top"><span>Teklif iletildi</span><span className="stat-icon violet"><Mail size={17}/></span></div><strong>{counts.offered}</strong><small>Geri dönüş bekleniyor</small></div>
