@@ -29,6 +29,7 @@ function App() {
   const [form, setForm] = useState({});
   const [toast, setToast] = useState("");
   const [importing, setImporting] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(100);
   const [authenticated, setAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginPassword, setLoginPassword] = useState("");
@@ -40,7 +41,7 @@ function App() {
       setAuthenticated(!!session.authenticated);
       if (session.authenticated) return fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => {
         if (!live) return;
-        setRecords(data); localStorage.setItem("sales-crm-records", JSON.stringify(data));
+        setRecords(data); try { localStorage.setItem("sales-crm-records", JSON.stringify(data)); } catch {}
         if (data.length) setSelected(data[0].id);
       });
     }).catch(() => { if (live) setAuthError("Sunucuya bağlanılamadı. Biraz sonra tekrar deneyin."); })
@@ -58,7 +59,7 @@ function App() {
       if (!response.ok) throw new Error(data.error || "Kayıtlar sunucuya kaydedilemedi.");
       const savedRecords = data.records || next;
       setRecords(savedRecords);
-      localStorage.setItem("sales-crm-records", JSON.stringify(savedRecords));
+      try { localStorage.setItem("sales-crm-records", JSON.stringify(savedRecords)); } catch { /* DB remains the source of truth; large lists may exceed browser storage quota. */ }
       return true;
     } catch (error) {
       notify(error?.message || "Sunucuya kaydedilemedi. Mevcut liste korunuyor.");
@@ -66,6 +67,7 @@ function App() {
     }
   };
   const filtered = useMemo(() => records.filter(r => (statusFilter === "Tümü" || r.status === statusFilter) && (partnerFilter === "Tümü" || r.partner === partnerFilter) && [r.email,r.company,r.phone].join(" ").toLowerCase().includes(query.toLowerCase())), [records, statusFilter, partnerFilter, query]);
+  const visibleRecords = filtered.slice(0, visibleCount);
   const current = records.find(r => r.id === selected) || filtered[0] || records[0];
   const counts = { total: records.length, offered: records.filter(r => r.status === "Teklif iletildi").length, active: records.filter(r => r.status === "Aktif").length, reminders: records.filter(r => r.reminder).length };
   const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 2600); };
@@ -94,6 +96,10 @@ function App() {
         website: ["website","websitesi","web","site","internetadresi","domain","alanadi","url"],
         notes: ["not","notlar","aciklama","detay","detaylar","notes","description","yorum","sonuc","gorüsmenotu"],
         contactTitle: ["unvan","gorev","pozisyon","yetki","yetkiliunvani","kisigorevi","jobtitle","title","position","contacttitle"],
+        sector: ["sektor","sektoru","faaliyetsektoru","industry","category"],
+        city: ["sehir","il","city","province"],
+        address: ["adres","acikadres","firmaadresi","address"],
+        products: ["urunler","urungrubu","urunlerurungrubu","products","productgroups"],
         contactName: ["yetkiliadi","ilgilikisi","adsoyad","contact","contactname","person","fullname","isim"]
       };
       const findColumn = (headers, keys) => headers.findIndex(h => keys.some(k => h === normalize(k) || h.includes(normalize(k))));
@@ -150,9 +156,16 @@ function App() {
             if (value("notes")) notes.push(value("notes"));
             if (value("contactName")) notes.push("Yetkili kişi: " + value("contactName"));
             if (value("contactTitle")) notes.push("Ünvan / görev: " + value("contactTitle"));
-            for (const {i} of unknownHeaders) {
+            if (value("sector")) notes.push("Sektör: " + value("sector"));
+            if (value("city")) notes.push("Şehir: " + value("city"));
+            if (value("address")) notes.push("Adres: " + value("address"));
+            if (value("products") && value("products") !== "—" && value("products") !== "-") notes.push("Ürünler: " + value("products").slice(0, 500));
+            const ignoredHeaders = ["profilmetni","profilhttpdurumu","webdurumu","webhttpdurumu","websonurl","websitesidigeradresler","taram tarihi","taramatarihi","profilbaslik"];
+            for (const {i, h} of unknownHeaders) {
               const cell = String(row[i] ?? "").trim();
-              if (cell && i !== emailI) notes.push(String(rows[headerRowIndex][i]).trim() + ": " + cell);
+              if (!cell || i === emailI || ignoredHeaders.some(x => h.includes(x))) continue;
+              if (cell.length > 1000) continue;
+              notes.push(String(rows[headerRowIndex][i]).trim() + ": " + cell);
             }
             imported.push({
               id: crypto.randomUUID(), email, company: value("company"), phone: value("phone"),
@@ -190,7 +203,7 @@ function App() {
       if (!response.ok) throw new Error(data.error || "Giriş yapılamadı.");
       setAuthenticated(true); setLoginPassword("");
       const list = await fetch("/api/contacts").then(r=>r.json());
-      setRecords(list); localStorage.setItem("sales-crm-records",JSON.stringify(list)); if(list.length)setSelected(list[0].id);
+      setRecords(list); try { localStorage.setItem("sales-crm-records",JSON.stringify(list)); } catch {} if(list.length)setSelected(list[0].id);
     } catch (error) { setAuthError(error.message || "Giriş başarısız."); }
   };
   const logout = async () => { await fetch("/api/auth/logout",{method:"POST"}); setAuthenticated(false); setRecords([]); };
@@ -213,10 +226,10 @@ function App() {
       </section>
       {activeTab==="contacts" ? <section className="workspace">
         <div className="list-panel"><div className="panel-head"><div><h2>Firma listesi</h2><span>{filtered.length} kayıt görüntüleniyor</span></div><button className="icon-btn" onClick={exportCsv} title="Dışa aktar"><Download size={17}/></button></div>
-          <div className="search-box"><Search size={17}/><input placeholder="Firma, e-posta veya telefon ara..." value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button onClick={()=>setQuery("")}><X size={14}/></button>}</div>
-          <div className="filter-row"><label><Filter size={14}/><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>Tümü</option>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></label><label><ListFilter size={14}/><select value={partnerFilter} onChange={e=>setPartnerFilter(e.target.value)}><option>Tümü</option>{PARTNERS.map(p=><option key={p}>{p}</option>)}</select></label></div>
-          <div className="contact-list">{filtered.map(r=><button key={r.id} className={current?.id===r.id?"contact-row selected":"contact-row"} onClick={()=>setSelected(r.id)}><div className="company-avatar">{(r.company||r.email).slice(0,1).toUpperCase()}</div><div className="contact-main"><strong>{r.company||"Firma adı eklenmedi"}</strong><span>{r.email}</span><div className="contact-meta"><span className={"status-dot "+statusClass(r.status)}></span>{r.status}</div></div><ChevronRight size={16} className="row-chevron"/></button>)}
-          {filtered.length===0&&<div className="empty-state"><Search size={25}/><b>Sonuç bulunamadı</b><span>Arama veya filtreleri değiştirebilirsiniz.</span></div>}</div>
+          <div className="search-box"><Search size={17}/><input placeholder="Firma, e-posta veya telefon ara..." value={query} onChange={e=>{setQuery(e.target.value);setVisibleCount(100);}}/>{query&&<button onClick={()=>setQuery("")}><X size={14}/></button>}</div>
+          <div className="filter-row"><label><Filter size={14}/><select value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setVisibleCount(100);}}><option>Tümü</option>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></label><label><ListFilter size={14}/><select value={partnerFilter} onChange={e=>{setPartnerFilter(e.target.value);setVisibleCount(100);}}><option>Tümü</option>{PARTNERS.map(p=><option key={p}>{p}</option>)}</select></label></div>
+          <div className="contact-list">{visibleRecords.map(r=><button key={r.id} className={current?.id===r.id?"contact-row selected":"contact-row"} onClick={()=>setSelected(r.id)}><div className="company-avatar">{(r.company||r.email).slice(0,1).toUpperCase()}</div><div className="contact-main"><strong>{r.company||"Firma adı eklenmedi"}</strong><span>{r.email}</span><div className="contact-meta"><span className={"status-dot "+statusClass(r.status)}></span>{r.status}</div></div><ChevronRight size={16} className="row-chevron"/></button>)}
+          {filtered.length===0&&<div className="empty-state"><Search size={25}/><b>Sonuç bulunamadı</b><span>Arama veya filtreleri değiştirebilirsiniz.</span></div>}{filtered.length>visibleCount&&<button className="btn btn-secondary" style={{width:"100%",margin:"12px 0"}} onClick={()=>setVisibleCount(n=>Math.min(n+100,filtered.length))}>100 kayıt daha göster ({visibleCount}/{filtered.length})</button>}</div>
           <div className="list-footer"><span><span className="online-dot"/> Liste güncel</span><button onClick={exportCsv}>Dışa aktar <Download size={14}/></button></div>
         </div>
         <div className="detail-panel">{current?<><div className="detail-head"><div><div className="detail-kicker">FİRMA DETAYI</div><h2>{current.company||"Firma adı eklenmedi"}</h2><span className="email-line"><Mail size={14}/>{current.email}</span></div><div className="detail-actions"><button className="icon-btn" onClick={()=>openEdit(current)} title="Düzenle"><Pencil size={17}/></button><button className="icon-btn" onClick={remove} title="Sil"><Trash2 size={17}/></button><button className="icon-btn" title="Diğer"><MoreHorizontal size={18}/></button></div></div>
