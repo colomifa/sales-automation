@@ -2,6 +2,7 @@ import express from "express";
 import pg from "pg";
 import path from "node:path";
 import crypto from "node:crypto";
+import { ImapFlow } from "imapflow";
 import { fileURLToPath } from "node:url";
 
 const { Pool } = pg;
@@ -114,6 +115,37 @@ function mapRow(row) {
 app.get("/api/health", async (_req, res) => {
   try { await pool.query("SELECT 1"); res.json({ ok: true, database: "connected" }); }
   catch (error) { res.status(503).json({ ok: false, error: "Database unavailable" }); }
+});
+
+
+app.post("/api/mail/test", requireAuth, async (req, res) => {
+  const user = String(req.body?.user || "").trim();
+  const pass = String(req.body?.pass || "");
+  if (!user || !pass) return res.status(400).json({ error: "E-posta adresi ve parola zorunludur." });
+  const client = new ImapFlow({
+    host: "pm.paynkolay.com.tr", port: 993, secure: true,
+    auth: { user, pass }, logger: false,
+    connectionTimeout: 12000, greetingTimeout: 12000, socketTimeout: 15000
+  });
+  let stage = "sunucuya bağlanma";
+  try {
+    await client.connect();
+    stage = "gelen kutusunu açma";
+    const mailbox = await client.mailboxOpen("INBOX");
+    await client.logout();
+    return res.json({ ok: true, message: "IMAP bağlantısı ve parola doğrulandı.", mailbox: "INBOX", messages: mailbox.exists ?? 0 });
+  } catch (error) {
+    try { await client.logout(); } catch {}
+    const code = String(error?.code || "");
+    const response = String(error?.responseText || error?.message || "");
+    let message = "IMAP bağlantısı başarısız (" + stage + ").";
+    if (["ETIMEDOUT","ECONNRESET","EHOSTUNREACH","ENETUNREACH"].includes(code)) message = "IMAP sunucusuna ağ bağlantısı zaman aşımına uğradı. Sunucu veya ağ güvenlik duvarı 993 portunu engelliyor olabilir.";
+    else if (["ECONNREFUSED"].includes(code)) message = "IMAP sunucusu 993 portunda bağlantıyı kabul etmedi.";
+    else if (["ENOTFOUND","EAI_AGAIN"].includes(code)) message = "IMAP sunucu adresi çözümlenemedi.";
+    else if (/auth|login|password|credentials|authentication/i.test(response)) message = "Sunucuya ulaşıldı ancak e-posta adresi veya parola doğrulanamadı.";
+    console.error("IMAP test failed:", code || "IMAP_ERROR", stage);
+    return res.status(502).json({ error: message, code: code || undefined });
+  }
 });
 
 app.get("/api/contacts", requireAuth, async (_req, res) => {
