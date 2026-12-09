@@ -35,6 +35,11 @@ function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [loginPassword, setLoginPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [mailTestOpen, setMailTestOpen] = useState(false);
+  const [mailTestUser, setMailTestUser] = useState("tuba.uludag@pm.paynkolay.com.tr");
+  const [mailTestPassword, setMailTestPassword] = useState("");
+  const [mailTestBusy, setMailTestBusy] = useState(false);
+  const [mailTestResult, setMailTestResult] = useState(null);
   useEffect(() => {
     let live = true;
     fetch("/api/auth/session").then(r => r.json()).then(session => {
@@ -49,6 +54,18 @@ function App() {
       .finally(() => { if (live) setAuthLoading(false); });
     return () => { live = false; };
   }, []);
+  const closeMailTest = () => { setMailTestOpen(false); setMailTestPassword(""); setMailTestResult(null); };
+  const testMailConnection = async (e) => {
+    e.preventDefault(); setMailTestBusy(true); setMailTestResult(null);
+    try {
+      const response = await fetch("/api/mail/test", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({user:mailTestUser,pass:mailTestPassword}) });
+      const data = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(data.error || "Bağlantı testi başarısız.");
+      setMailTestResult({ok:true,text:data.message+" Gelen kutusunda "+data.messages+" mesaj bulundu."});
+      setMailTestPassword("");
+    } catch(error) { setMailTestResult({ok:false,text:error.message || "Bağlantı testi başarısız."}); }
+    finally { setMailTestBusy(false); }
+  };
   const save = async (next) => {
     try {
       const response = await fetch("/api/contacts", {
@@ -215,7 +232,7 @@ function App() {
     <header className="topbar"><div className="brand"><div className="brand-mark"><Activity size={19}/></div><span>sales<span className="brand-light">desk</span></span><span className="brand-tag">CRM</span></div>
       <button className="mobile-toggle icon-btn" onClick={()=>setMobileMenu(!mobileMenu)}><Menu size={20}/></button>
       <nav className={mobileMenu?"main-nav show":"main-nav"}>{nav.map(n=><button key={n.id} className={activeTab===n.id?"nav-item active":"nav-item"} onClick={()=>{setActiveTab(n.id);setMobileMenu(false);}}><n.icon size={17}/>{n.label}</button>)}</nav>
-      <div className="top-actions"><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
+      <div className="top-actions"><button className="icon-btn" title="Gelen kutusu bağlantısı" onClick={()=>setMailTestOpen(true)}><Mail size={18}/></button><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
     </header>
     <main className="main-content">
       <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" disabled={importing} onClick={()=>fileRef.current?.click()}><Upload size={16}/> {importing ? "Liste yükleniyor…" : "Liste yükle"}</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/></div></div>
@@ -244,6 +261,8 @@ function App() {
       <footer className="footer"><span>Salesdesk CRM <span>·</span> Satış yönetimi</span><span>v1.0.0</span></footer>
     </main>
     {modal&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setModal(false)}><form className="modal" onSubmit={saveForm}><div className="modal-head"><div><span className="eyebrow">FİRMA KAYDI</span><h2>{editing?"Firma bilgilerini düzenle":"Yeni firma ekle"}</h2></div><button type="button" className="icon-btn" onClick={()=>setModal(false)}><X size={19}/></button></div><div className="modal-body"><div className="form-grid"><Field label="E-posta adresi *"><input type="email" required value={form.email||""} onChange={e=>setField("email",e.target.value)} placeholder="ornek@firma.com"/></Field><Field label="Firma adı"><input value={form.company||""} onChange={e=>setField("company",e.target.value)} placeholder="Firma adı"/></Field><Field label="Telefon"><input value={form.phone||""} onChange={e=>setField("phone",e.target.value)} placeholder="+90 5xx xxx xx xx"/></Field><Field label="Yıllık ciro"><input value={form.revenue||""} onChange={e=>setField("revenue",e.target.value)} placeholder="₺ 0"/></Field><Field label="Mevcut ödeme kuruluşu"><input value={form.provider||""} onChange={e=>setField("provider",e.target.value)} placeholder="iyzico, PayTR..."/></Field><Field label="Komisyon oranı (%)"><input value={form.commission||""} onChange={e=>setField("commission",e.target.value)} placeholder="2,89"/></Field><Field label="Web sitesi"><input value={form.website||""} onChange={e=>setField("website",e.target.value)} placeholder="https://"/></Field><Field label="İş ortağı"><select value={form.partner||"N Kolay"} onChange={e=>setField("partner",e.target.value)}>{PARTNERS.map(p=><option key={p}>{p}</option>)}</select></Field><Field label="Satış durumu"><select value={form.status||STATUSES[0]} onChange={e=>setField("status",e.target.value)}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></Field>{form.status==="Teklif reddedildi"&&<Field label="Red nedeni"><select value={form.reason||""} onChange={e=>setField("reason",e.target.value)}><option value="">Seçin</option>{REASONS.map(x=><option key={x}>{x}</option>)}</select></Field>}</div><Field label="Görüşme notları"><textarea rows="3" value={form.notes||""} onChange={e=>setField("notes",e.target.value)} placeholder="Firma hakkında notlarınızı yazın..."/></Field><div className="reminder-form"><div className="reminder-form-title"><CalendarClock size={16}/> Hatırlatma</div><div className="form-grid"><Field label="Takip türü"><select value={form.reminderType||"Ara"} onChange={e=>setField("reminderType",e.target.value)}><option>Ara</option><option>Mail at</option><option>PF sor</option></select></Field><Field label="Tarih ve saat"><input type="datetime-local" value={form.reminder||""} onChange={e=>setField("reminder",e.target.value)}/></Field></div></div></div><div className="modal-foot"><button type="button" className="btn btn-secondary" onClick={()=>setModal(false)}>Vazgeç</button><button className="btn btn-primary" type="submit"><Check size={16}/>{editing?"Değişiklikleri kaydet":"Kaydı oluştur"}</button></div></form></div>}
+
+    {mailTestOpen&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&closeMailTest()}><form className="modal mail-test-modal" onSubmit={testMailConnection}><div className="modal-head"><div><span className="eyebrow">E-POSTA ENTEGRASYONU</span><h2>Gelen kutusunu test et</h2></div><button type="button" className="icon-btn" onClick={closeMailTest}><X size={19}/></button></div><div className="modal-body"><div className="mail-server-note"><b>IMAP sunucusu</b><span>pm.paynkolay.com.tr · 993 · SSL/TLS</span></div><Field label="E-posta adresi"><input type="email" required value={mailTestUser} onChange={e=>setMailTestUser(e.target.value)} autoComplete="username"/></Field><Field label="E-posta parolası"><input type="password" required value={mailTestPassword} onChange={e=>setMailTestPassword(e.target.value)} autoComplete="current-password"/></Field><p className="mail-privacy-note">Parola yalnızca bağlantı testi için kullanılır; kaydedilmez ve test tamamlanınca temizlenir.</p>{mailTestResult&&<div className={mailTestResult.ok?"mail-test-result success":"mail-test-result error"}>{mailTestResult.text}</div>}</div><div className="modal-foot"><button type="button" className="btn btn-secondary" onClick={closeMailTest}>Kapat</button><button className="btn btn-primary" type="submit" disabled={mailTestBusy}><Mail size={16}/>{mailTestBusy?"Bağlantı deneniyor…":"Bağlantıyı test et"}</button></div></form></div>}
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
   </div>;
 }
