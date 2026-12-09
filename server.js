@@ -22,7 +22,7 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "50mb" }));
 
 const ADMIN_PASSWORD = process.env.CRM_ADMIN_PASSWORD;
 const sessions = new Map();
@@ -135,22 +135,25 @@ app.put("/api/contacts", requireAuth, async (req, res) => {
     await client.query("BEGIN");
     await client.query("DELETE FROM crm_contacts");
     for (let i = 0; i < records.length; i += 250) {
-      const batch = records.slice(i, i + 250);
-      for (const r of batch) {
-        if (!r.email || !String(r.email).includes("@")) continue;
+      const batch = records.slice(i, i + 250).filter(r => r.email && String(r.email).includes("@"));
+      if (!batch.length) continue;
+      const values = [];
+      const tuples = batch.map((r, rowIndex) => {
         const vals = [
-          String(r.id ?? `${Date.now()}-${i}`), String(r.email).trim().toLowerCase(),
+          String(r.id ?? crypto.randomUUID()), String(r.email).trim().toLowerCase(),
           r.company || "", r.phone || "", r.revenue || "", r.provider || "",
           r.commission || "", r.website || "", r.partner || "N Kolay",
           r.status || "Teklif iletilecek", r.reason || "", r.notes || "",
           r.reminder || "", r.reminderType || "Ara"
         ];
-        await client.query(
-          `INSERT INTO crm_contacts (${columns.join(",")}, updated_at)
-           VALUES (${vals.map((_, n) => "$" + (n + 1)).join(",")}, NOW())`,
-          vals
-        );
-      }
+        const offset = rowIndex * columns.length;
+        values.push(...vals);
+        return `(${vals.map((_, n) => "$" + (offset + n + 1)).join(",")}, NOW())`;
+      });
+      await client.query(
+        `INSERT INTO crm_contacts (${columns.join(",")}, updated_at) VALUES ${tuples.join(",")}`,
+        values
+      );
     }
     await client.query("COMMIT");
     const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
