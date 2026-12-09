@@ -38,3 +38,11 @@
 .inbox-body{padding:20px 0;color:#465165;font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
 .inbox-error{display:flex;flex-direction:column;gap:12px;margin:16px;padding:14px;background:#fff4f2;color:#a52d27;border-radius:8px;font-size:12px}
 @media(max-width:780px){.inbox-workspace{grid-template-columns:1fr}.inbox-list-panel{max-height:390px}.inbox-detail-panel{min-height:300px}.inbox-message-list{max-height:300px}}
+
+.mail-record-status{font-size:9px!important;font-weight:700;width:max-content;padding:3px 6px;border-radius:5px}
+.mail-record-status.exists,.mail-record-pill.exists{color:#16845b;background:#eaf7f0}
+.mail-record-status.missing,.mail-record-pill.missing{color:#a87324;background:#fff6e9}
+.mail-record-check{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid #edf0f4}
+.mail-record-check>div{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.mail-record-pill{display:inline-flex;align-items:center;padding:5px 8px;border-radius:5px;font-size:10px;font-weight:700}
+.mail-record-company{font-size:11px;color:#596579}
