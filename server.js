@@ -235,6 +235,7 @@ async function mailBridgeRequest(path, method = "GET") {
   } finally { clearTimeout(timeout); }
 }
 app.get("/api/mail/inbox", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
     res.json(await mailBridgeRequest("/api/mail/inbox?limit=" + limit));
@@ -244,6 +245,7 @@ app.get("/api/mail/inbox", requireAuth, async (req, res) => {
   }
 });
 app.get("/api/mail/message/:uid", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const uid = encodeURIComponent(String(req.params.uid || ""));
     res.json(await mailBridgeRequest("/api/mail/message/" + uid));
