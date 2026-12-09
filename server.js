@@ -1,6 +1,7 @@
 import express from "express";
 import pg from "pg";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const { Pool } = pg;
@@ -22,6 +23,57 @@ const pool = new Pool({
 });
 
 app.use(express.json({ limit: "10mb" }));
+
+const ADMIN_PASSWORD = process.env.CRM_ADMIN_PASSWORD;
+const sessions = new Map();
+const loginAttempts = new Map();
+const SESSION_TTL = 12 * 60 * 60 * 1000;
+
+function signSession(expiresAt) {
+  return crypto.createHmac("sha256", ADMIN_PASSWORD).update(String(expiresAt)).digest("hex");
+}
+function authenticated(req) {
+  if (!ADMIN_PASSWORD) return false;
+  const cookie = req.headers.cookie || "";
+  const match = cookie.match(/(?:^|;\\s*)crm_session=([^;]+)/);
+  if (!match) return false;
+  const [expires, signature] = decodeURIComponent(match[1]).split(".");
+  const expiry = Number(expires);
+  if (!Number.isFinite(expiry) || expiry < Date.now() || !signature) return false;
+  const expected = signSession(expiry);
+  try {
+    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+  } catch { return false; }
+}
+app.get("/api/auth/session", (req, res) => res.json({ authenticated: authenticated(req) }));
+app.post("/api/auth/login", (req, res) => {
+  if (!ADMIN_PASSWORD) return res.status(503).json({ error: "Giriş henüz yapılandırılmadı." });
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  const attempt = loginAttempts.get(ip) || { count: 0, resetAt: Date.now() + 15 * 60 * 1000 };
+  if (attempt.resetAt < Date.now()) { attempt.count = 0; attempt.resetAt = Date.now() + 15 * 60 * 1000; }
+  if (attempt.count >= 10) return res.status(429).json({ error: "Çok fazla deneme. 15 dakika sonra tekrar deneyin." });
+  const supplied = String(req.body?.password || "");
+  let ok = false;
+  try { ok = crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(ADMIN_PASSWORD)); } catch {}
+  if (!ok) {
+    attempt.count += 1;
+    loginAttempts.set(ip, attempt);
+    return res.status(401).json({ error: "Şifre hatalı." });
+  }
+  loginAttempts.delete(ip);
+  const expiresAt = Date.now() + SESSION_TTL;
+  const token = expiresAt + "." + signSession(expiresAt);
+  res.setHeader("Set-Cookie", "crm_session=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200");
+  res.json({ authenticated: true });
+});
+app.post("/api/auth/logout", (_req, res) => {
+  res.setHeader("Set-Cookie", "crm_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0");
+  res.json({ authenticated: false });
+});
+function requireAuth(req, res, next) {
+  if (!authenticated(req)) return res.status(401).json({ error: "Oturum açmanız gerekiyor." });
+  next();
+}
 
 async function initializeDatabase() {
   await pool.query(`
@@ -64,7 +116,7 @@ app.get("/api/health", async (_req, res) => {
   catch (error) { res.status(503).json({ ok: false, error: "Database unavailable" }); }
 });
 
-app.get("/api/contacts", async (_req, res) => {
+app.get("/api/contacts", requireAuth, async (_req, res) => {
   try {
     const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
     res.json(rows.map(mapRow));
@@ -74,7 +126,7 @@ app.get("/api/contacts", async (_req, res) => {
   }
 });
 
-app.put("/api/contacts", async (req, res) => {
+app.put("/api/contacts", requireAuth, async (req, res) => {
   if (!Array.isArray(req.body?.records)) return res.status(400).json({ error: "records dizisi gerekli." });
   const records = req.body.records;
   if (records.length > 20000) return res.status(413).json({ error: "Tek seferde en fazla 20.000 kayıt gönderilebilir." });
