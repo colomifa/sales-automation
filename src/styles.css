@@ -46,3 +46,11 @@
 .mail-record-check>div{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .mail-record-pill{display:inline-flex;align-items:center;padding:5px 8px;border-radius:5px;font-size:10px;font-weight:700}
 .mail-record-company{font-size:11px;color:#596579}
+
+/* Separate the company pool from records actively handled by sales. */
+.contact-view-switch{display:flex;gap:8px;margin:0 0 16px;padding:5px;background:#f3f5f9;border:1px solid #e8edf4;border-radius:10px}
+.contact-view-switch button{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;padding:10px 12px;border:0;border-radius:7px;background:transparent;color:#68758a;font:650 12px Manrope, sans-serif;cursor:pointer}
+.contact-view-switch button b{font-size:10px;padding:3px 7px;border-radius:20px;background:#e5e9f1;color:#526078}
+.contact-view-switch button.active{background:#fff;color:#273449;box-shadow:0 1px 4px rgba(24,39,75,.10)}
+.contact-view-switch button.active b{background:#e9efff;color:#405fc4}
+@media(max-width:430px){.contact-view-switch button{font-size:10px;padding:9px 6px;gap:5px}}
