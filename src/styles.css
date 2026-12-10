@@ -56,3 +56,5 @@
 @media(max-width:430px){.contact-view-switch button{font-size:10px;padding:9px 6px;gap:5px}}
 
 @media(max-width:600px){.modal-backdrop{padding:8px;align-items:center}.modal{max-height:calc(100dvh - 16px);width:100%}.modal-head{padding:11px 14px}.modal-body{padding:10px 14px}.form-grid{gap:8px}.modal-foot{padding:10px 14px}.reminder-form{margin-top:8px;padding:9px}}
+
+.related-email-row{cursor:pointer;transition:background .15s}.related-email-row:hover,.related-email-row:focus-visible{background:#f7f9ff;outline:none}.related-email-row .reminder-copy b{font-size:12px}.related-email-row>svg{color:#8792a4;flex:none}
