@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { Activity, ArrowDownUp, Bell, Building2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Download, FileSpreadsheet, Filter, Globe2, LayoutDashboard, ListFilter, Mail, MoreHorizontal, Plus, Search, Settings2, SlidersHorizontal, Upload, Users, X, Phone, Wallet, Pencil, Trash2, ExternalLink, Menu } from "lucide-react";
 import "./styles.css";
 
-const STATUSES = ["Toplu mail gönderildi", "Mail gönderildi", "Teklif iletildi", "Listede var", "Teklif reddedildi", "Kabul etti", "Aktif", "Spam"];
+const STATUSES = ["Toplu mail gönderildi", "İletişime geçilecek", "Mail gönderildi", "Teklif iletildi", "Listede var", "Teklif reddedildi", "Kabul etti", "Aktif", "Spam"];
 const REASONS = ["Oran yüksek", "Özellikler yetersiz", "Mevcut sağlayıcıyla devam", "Zamanlama uygun değil", "Diğer"];
 const PARTNERS = ["N Kolay", "Aköde"];
 const initial = [
