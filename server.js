@@ -290,6 +290,29 @@ app.get("/api/contacts", requireAuth, async (_req, res) => {
   }
 });
 
+app.post("/api/contacts/create", requireAuth, async (req, res) => {
+  const r = req.body?.record;
+  const email = String(r?.email || "").trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Geçerli bir e-posta adresi gerekli." });
+  const id = String(r?.id || crypto.randomUUID());
+  const vals = [
+    id, email, r.company || "", r.phone || "", r.revenue || "", r.provider || "",
+    r.commission || "", r.website || "", r.partner || "", "", false,
+    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara"
+  ];
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO crm_contacts (${columns.join(",")}, updated_at) VALUES (${vals.map((_, i) => "$" + (i + 1)).join(",")}, NOW()) RETURNING *`,
+      vals
+    );
+    res.json({ ok: true, record: mapRow(rows[0]) });
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ error: "Bu firma veya kayıt zaten mevcut." });
+    console.error("POST /api/contacts/create", error);
+    res.status(500).json({ error: "Firma kaydedilemedi." });
+  }
+});
+
 app.put("/api/contacts", requireAuth, async (req, res) => {
   if (!Array.isArray(req.body?.records)) return res.status(400).json({ error: "records dizisi gerekli." });
   const records = req.body.records;
