@@ -58,3 +58,16 @@
 @media(max-width:600px){.modal-backdrop{padding:8px;align-items:center}.modal{max-height:calc(100dvh - 16px);width:100%}.modal-head{padding:11px 14px}.modal-body{padding:10px 14px}.form-grid{gap:8px}.modal-foot{padding:10px 14px}.reminder-form{margin-top:8px;padding:9px}}
 
 .related-email-row{cursor:pointer;transition:background .15s}.related-email-row:hover,.related-email-row:focus-visible{background:#f7f9ff;outline:none}.related-email-row .reminder-copy b{font-size:12px}.related-email-row>svg{color:#8792a4;flex:none}
+
+.notification{position:relative}.notification-count{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 4px;border-radius:10px;background:#d84b4b;color:#fff;font-size:9px;line-height:16px;font-weight:700}
+.notification-popover{position:fixed;z-index:80;right:72px;top:62px;width:min(360px,calc(100vw - 24px));max-height:65vh;overflow:auto;background:#fff;border:1px solid #e5e9f0;border-radius:11px;box-shadow:0 14px 40px #18223424}
+.notification-popover-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid #edf0f4;font-size:12px}
+.notification-popover-row{display:flex;flex-direction:column;gap:5px;width:100%;padding:12px 14px;text-align:left;border:0;border-bottom:1px solid #f0f2f5;background:#fff}
+.notification-popover-row.unread{background:#f5f7ff}.notification-popover-row b{font-size:11px;color:#354052}
+.notification-popover-row span,.notification-empty{font-size:10px;color:#8993a3}.notification-empty{padding:18px}
+.today-notifications{padding:18px 0 8px;border-bottom:1px solid #edf0f4}.today-notifications .section-title{margin-bottom:10px}
+.today-notification{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #f0f2f5}.today-notification.unread{background:#f8faff}
+.today-notification-copy{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;text-align:left;border:0;background:transparent}
+.today-notification-copy b{font-size:11px;color:#3f4b5f}.today-notification-copy span,.today-notification-copy small{font-size:10px;color:#8993a3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.today-notifications .empty-state.compact{min-height:70px;padding:12px}
+@media(max-width:780px){.notification-popover{right:12px;top:58px}}
