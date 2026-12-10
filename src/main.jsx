@@ -75,6 +75,7 @@ function App() {
   const [mailDetailLoading, setMailDetailLoading] = useState(false);
   const [notifications,setNotifications]=useState([]);
   const [notificationOpen,setNotificationOpen]=useState(false);
+  const [detailReturnTab, setDetailReturnTab] = useState(null);
 
   const navigateTab = (tab) => {
     if (tab === activeTab) {
@@ -123,7 +124,8 @@ function App() {
 
   const openContactCard = (record) => {
     if (!record) return;
-    const nextState = { crmTab: "contacts", detailOpen: true, selected: record.id };
+    setDetailReturnTab(activeTab);
+    const nextState = { crmTab: "contacts", detailOpen: true, selected: record.id, returnTab: activeTab };
     window.history.pushState(nextState, "");
     setActiveTab("contacts");
     setSelected(record.id);
@@ -133,6 +135,15 @@ function App() {
     setPartnerFilter("Tümü");
     setDetailOpen(true);
     setNotificationOpen(false);
+  };
+  const closeContactCard = () => {
+    setDetailOpen(false);
+    if (detailReturnTab && detailReturnTab !== activeTab) {
+      const nextState = { crmTab: detailReturnTab, detailOpen: false, selected };
+      window.history.pushState(nextState, "");
+      setActiveTab(detailReturnTab);
+    }
+    setDetailReturnTab(null);
   };
   const loadNotifications=async()=>{try{const r=await fetch("/api/notifications",{cache:"no-store"});const d=await r.json().catch(()=>({}));if(r.ok)setNotifications(d.notifications||[]);}catch{}};
   const markNotificationRead=async item=>{await fetch("/api/notifications/"+encodeURIComponent(item.id)+"/read",{method:"POST"});setNotifications(xs=>xs.map(n=>n.id===item.id?{...n,read:true}:n));const email=extractEmailAddress(String(item.title||"")+" "+String(item.body||""));const rec=records.find(r=>String(r.id)===String(item.contactId))||records.find(r=>String(r.email||"").trim().toLowerCase()===email);if(rec)openContactCard(rec);else setNotificationOpen(false);};
@@ -517,7 +528,7 @@ function App() {
           {filtered.length===0&&<div className="empty-state"><Search size={25}/><b>Firma bulunamadı</b><span>Seçili görünüm veya filtrelerde gösterilecek firma yok.</span></div>}{filtered.length>visibleCount&&<button className="btn btn-secondary" style={{width:"100%",margin:"12px 0"}} onClick={()=>setVisibleCount(n=>Math.min(n+10,filtered.length))}>10 kayıt daha göster ({visibleCount}/{filtered.length})</button>}</div>
           <div className="list-footer"><span><span className="online-dot"/> Liste güncel</span><button onClick={exportCsv}>Dışa aktar <Download size={14}/></button></div>
         </div>
-        <div className={detailOpen ? "detail-overlay open" : "detail-overlay"} onMouseDown={e=>{if(e.target===e.currentTarget)setDetailOpen(false);}}><div className="detail-panel">{current?<><div className="detail-head"><div><div className="detail-kicker">FİRMA DETAYI</div><h2>{current.company||"Firma adı eklenmedi"}</h2><span className="email-line"><Mail size={14}/>{current.email}</span></div><div className="detail-actions"><button className="icon-btn" onClick={()=>openEdit(current)} title="Düzenle"><Pencil size={17}/></button><button className="icon-btn" onClick={remove} title="Sil"><Trash2 size={17}/></button><button className="icon-btn" title="Kapat" onClick={()=>setDetailOpen(false)}><X size={18}/></button></div></div>
+        <div className={detailOpen ? "detail-overlay open" : "detail-overlay"} onMouseDown={e=>{if(e.target===e.currentTarget)closeContactCard();}}><div className="detail-panel">{current?<><div className="detail-head"><div><div className="detail-kicker">FİRMA DETAYI</div><h2>{current.company||"Firma adı eklenmedi"}</h2><span className="email-line"><Mail size={14}/>{current.email}</span></div><div className="detail-actions"><button className="icon-btn" onClick={()=>openEdit(current)} title="Düzenle"><Pencil size={17}/></button><button className="icon-btn" onClick={remove} title="Sil"><Trash2 size={17}/></button><button className="icon-btn" title="Kapat" onClick={closeContactCard}><X size={18}/></button></div></div>
           <div className="detail-status"><div><span className="field-label">SATIŞ SÜRECİ</span>{current.isInSalesProcess?<div className="status-select-wrap"><span className={"status-pill "+statusClass(current.status)}>{current.status}</span><ChevronDown size={14}/><select aria-label="Zorunlu satış durumu" required value={current.status||""} onChange={e=>save(records.map(r=>r.id===current.id?{...r,status:e.target.value,reason:e.target.value==="Teklif reddedildi"?r.reason:""}:r))}>{STATUSES.map(st=><option key={st} value={st}>{st}</option>)}</select></div>:<button className="btn btn-primary btn-small" onClick={()=>{setStartProcessStatus("");setStartProcessOpen(true);}}>CRM sürecini başlat</button>}</div><div><span className="field-label">İŞ ORTAĞI</span><strong className="partner-value">{current.partner||"—"}</strong></div></div>
           {current.status==="Teklif reddedildi"&&<div className="reason-box"><span className="field-label">RED NEDENİ</span><select value={current.reason||""} onChange={e=>save(records.map(r=>r.id===current.id?{...r,reason:e.target.value}:r))}><option value="">Neden seçin</option>{REASONS.map(x=><option key={x}>{x}</option>)}</select></div>}
           <div className="detail-section"><div className="section-title"><h3>Firma bilgileri</h3><button onClick={()=>openEdit(current)}>Düzenle <Pencil size={13}/></button></div><div className="info-grid"><Info icon={Phone} label="Telefon" value={current.phone}/><Info icon={Wallet} label="Yıllık ciro" value={current.revenue}/><Info icon={Building2} label="Mevcut ödeme kuruluşu" value={current.provider}/><Info icon={Activity} label="Komisyon oranı" value={current.commission?current.commission+"%":""}/><Info icon={Globe2} label="Web sitesi" value={current.website} link/></div></div>
