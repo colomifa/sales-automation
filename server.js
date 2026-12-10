@@ -297,7 +297,7 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
   const id = String(r?.id || crypto.randomUUID());
   const vals = [
     id, email, r.company || "", r.phone || "", r.revenue || "", r.provider || "",
-    r.commission || "", r.website || "", r.partner || "", "", false,
+    r.commission || "", r.website || "", r.partner || "", r.status || "", !!r.isInSalesProcess,
     r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara"
   ];
   try {
@@ -307,7 +307,7 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
     );
     res.json({ ok: true, record: mapRow(rows[0]) });
   } catch (error) {
-    if (error.code === "23505") return res.status(409).json({ error: "Bu firma veya kayıt zaten mevcut." });
+    if (error.code === "23505") return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
     console.error("POST /api/contacts/create", error);
     res.status(500).json({ error: "Firma kaydedilemedi." });
   }
