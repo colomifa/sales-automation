@@ -66,6 +66,8 @@ function App() {
   const [mailDiagResult, setMailDiagResult] = useState(null);
   const [mailTestResult, setMailTestResult] = useState(null);
   const [mailMessages, setMailMessages] = useState([]);
+  const mailInboxLoaded = useRef(false);
+  const mailInboxRequest = useRef(null);
   const [showAllRelatedEmails, setShowAllRelatedEmails] = useState(false);
   const [mailLoading, setMailLoading] = useState(false);
   const [mailError, setMailError] = useState("");
@@ -124,15 +126,21 @@ function App() {
   const completeNotification=async item=>{await fetch("/api/notifications/"+encodeURIComponent(item.id)+"/complete",{method:"POST"});setNotifications(xs=>xs.map(n=>n.id===item.id?{...n,completed:true,read:true}:n));};
   const unreadNotificationCount=notifications.filter(n=>!n.read&&!n.completed).length;
   const todayNotifications=notifications.filter(n=>!n.completed);
-  const loadInbox = async () => {
+  const loadInbox = async (force = false) => {
+    if (!force && mailInboxLoaded.current) return;
+    if (mailInboxRequest.current) return mailInboxRequest.current;
     setMailLoading(true); setMailError("");
-    try {
-      const response = await fetch("/api/mail/inbox?limit=1000", { cache: "no-store" });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Gelen kutusu alınamadı.");
-      setMailMessages(Array.isArray(data.messages) ? data.messages : []);
-    } catch (error) { setMailError(error.message || "Gelen kutusu alınamadı."); }
-    finally { setMailLoading(false); }
+    mailInboxRequest.current = (async () => {
+      try {
+        const response = await fetch("/api/mail/inbox?limit=150", { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Gelen kutusu alınamadı.");
+        setMailMessages(Array.isArray(data.messages) ? data.messages : []);
+        mailInboxLoaded.current = true;
+      } catch (error) { setMailError(error.message || "Gelen kutusu alınamadı."); }
+      finally { setMailLoading(false); mailInboxRequest.current = null; }
+    })();
+    return mailInboxRequest.current;
   };
   const openInboxMessage = async (message) => {
     setOpenedMail(null); setMailDetailLoading(true); setMailError("");
@@ -477,7 +485,7 @@ function App() {
       </section>
       {activeTab==="emailTracking" ? <section className="reminders-panel"><div className="panel-head"><div><h2>E-posta hareketleri</h2><span>Gönderimler, hatırlatmalar, yanıtlar ve teslimat hataları</span></div><button className="btn btn-secondary btn-small" onClick={loadEmailActivities} disabled={activitiesLoading}><Activity size={14}/> Yenile</button></div><div className="filter-row"><label><ListFilter size={14}/><select value={activityFilter} onChange={e=>setActivityFilter(e.target.value)}><option value="all">Tüm kategoriler</option><option value="sent">Gönderilenler</option><option value="reminder_sent">Hatırlatma gönderilenler</option><option value="reply_received">Dönüş yapanlar</option><option value="delivery_error">Hatalı / yanlış adres</option></select></label></div>{activitiesLoading?<div className="empty-state">E-posta hareketleri yükleniyor…</div>:emailActivities.filter(a=>activityFilter==="all"||a.type===activityFilter).length?emailActivities.filter(a=>activityFilter==="all"||a.type===activityFilter).map(a=><div className="reminder-row" key={a.id}><div className="reminder-icon"><Mail size={18}/></div><div className="reminder-copy"><b>{a.company||a.email}</b><span>{({sent:"Gönderilenler",reminder_sent:"Hatırlatma gönderilenler",reply_received:"Dönüş yapanlar",delivery_error:"Hatalı / yanlış adres"})[a.type]||a.type} · {a.subject||"Konu belirtilmedi"}</span>{a.details&&<small>{a.details}</small>}</div><strong>{new Date(a.occurredAt).toLocaleString("tr-TR",{dateStyle:"medium",timeStyle:"short"})}</strong></div>):<div className="empty-state"><Mail size={28}/><b>Bu kategoride hareket yok</b><span>Firma detayından gönderim kaydı ekleyebilir veya gelen kutusunda yanıtları eşleştirebilirsiniz.</span></div>}</section> : activeTab==="settings" ? <section className="reminders-panel"><div className="panel-head"><div><h2>E-posta bağlantısı</h2><span>Gelen kutusu bağlantı ayarları</span></div><button className="btn btn-primary" onClick={()=>setMailTestOpen(true)}><Mail size={16}/> Bağlantıyı yapılandır / test et</button></div><div className="mail-server-note"><b>IMAP sunucusu</b><span>pm.paynkolay.com.tr · 993 · SSL/TLS</span></div><p className="mail-privacy-note">E-posta kullanıcı bilgileri bağlantı testi ekranında girilir. Parola kalıcı olarak kaydedilmez.</p></section> : activeTab==="lists" ? <section className="reminders-panel"><div className="panel-head"><div><h2>Yüklenen listeler</h2><span>Yükleme geçmişi ve liste kayıtları</span></div><strong>{uploadedLists.length} liste</strong></div>{listsLoading?<div className="empty-state">Listeler yükleniyor…</div>:uploadedLists.length?uploadedLists.map(item=><div className="reminder-row" key={item.id}><div className="reminder-icon"><FileSpreadsheet size={18}/></div><div className="reminder-copy"><b>{item.name}</b><span>{item.listType} · {Number(item.personCount).toLocaleString("tr-TR")} kişi</span></div><strong>{new Date(item.uploadedAt).toLocaleString("tr-TR",{dateStyle:"medium",timeStyle:"short"})}</strong><button className="btn btn-secondary btn-small" onClick={()=>deleteUploadedList(item.id)}><Trash2 size={15}/> Sil</button></div>):<div className="empty-state"><FileSpreadsheet size={28}/><b>Henüz yüklenen liste yok</b><span>Firma listeleri ve mail gönderildi listeleri burada saklanır.</span></div>}</section> : activeTab==="inbox" ? <section className="inbox-workspace">
         <div className="inbox-list-panel">
-          <div className="panel-head"><div><h2>Gelen e-postalar</h2><span>{mailMessages.length} mesaj · Son 50 e-posta</span></div><button className="btn btn-secondary btn-small" onClick={loadInbox} disabled={mailLoading}><Activity size={14}/> Yenile</button></div>
+          <div className="panel-head"><div><h2>Gelen e-postalar</h2><span>{mailMessages.length} mesaj · Son 50 e-posta</span></div><button className="btn btn-secondary btn-small" onClick={()=>loadInbox(true)} disabled={mailLoading}><Activity size={14}/> Yenile</button></div>
           {mailLoading && <div className="empty-state"><Activity size={24}/><b>Gelen kutusu yükleniyor…</b></div>}
           {!mailLoading && mailError && <div className="inbox-error">{mailError}<button className="btn btn-secondary btn-small" onClick={loadInbox}>Tekrar dene</button></div>}
           {!mailLoading && !mailError && mailMessages.length===0 && <div className="empty-state"><Mail size={25}/><b>Gelen e-posta bulunamadı</b></div>}
