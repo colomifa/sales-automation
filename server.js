@@ -90,7 +90,8 @@ async function initializeDatabase() {
       commission TEXT NOT NULL DEFAULT '',
       website TEXT NOT NULL DEFAULT '',
       partner TEXT NOT NULL DEFAULT 'N Kolay',
-      status TEXT NOT NULL DEFAULT 'Teklif iletilecek',
+      status TEXT NOT NULL DEFAULT '',
+      is_in_sales_process BOOLEAN NOT NULL DEFAULT FALSE,
       reason TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
       reminder TEXT NOT NULL DEFAULT '',
@@ -103,16 +104,20 @@ async function initializeDatabase() {
   await pool.query("CREATE INDEX IF NOT EXISTS crm_email_activities_email_idx ON crm_email_activities (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_email_activities_type_idx ON crm_email_activities (type)");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_uploaded_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, person_count INTEGER NOT NULL DEFAULT 0, list_type TEXT NOT NULL DEFAULT 'Firma listesi', uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS is_in_sales_process BOOLEAN NOT NULL DEFAULT FALSE");
+  await pool.query("UPDATE crm_contacts SET status = '' WHERE status = 'Teklif iletilecek'");
+  await pool.query("UPDATE crm_contacts SET is_in_sales_process = TRUE WHERE COALESCE(status,'') <> '' AND is_in_sales_process = FALSE");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_idx ON crm_contacts (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
 }
 
-const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","reason","notes","reminder","reminder_type"];
+const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type"];
 function mapRow(row) {
   return {
     id: row.id, email: row.email, company: row.company, phone: row.phone,
     revenue: row.revenue, provider: row.provider, commission: row.commission,
     website: row.website, partner: row.partner, status: row.status,
+    isInSalesProcess: !!row.is_in_sales_process,
     reason: row.reason, notes: row.notes, reminder: row.reminder,
     reminderType: row.reminder_type
   };
@@ -302,7 +307,7 @@ app.put("/api/contacts", requireAuth, async (req, res) => {
           String(r.id ?? crypto.randomUUID()), String(r.email).trim().toLowerCase(),
           r.company || "", r.phone || "", r.revenue || "", r.provider || "",
           r.commission || "", r.website || "", r.partner || "N Kolay",
-          r.status || "Teklif iletilecek", r.reason || "", r.notes || "",
+          r.status || "", !!r.isInSalesProcess, r.reason || "", r.notes || "",
           r.reminder || "", r.reminderType || "Ara"
         ];
         const offset = rowIndex * columns.length;
