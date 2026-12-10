@@ -237,7 +237,7 @@ function App() {
         try { localStorage.setItem("sales-crm-records", JSON.stringify(updated)); } catch {}
         setSelected(created.id);
         setQuery(email);
-        setContactView("pool");
+        setContactView(created.isInSalesProcess ? "sales" : "pool");
         setStatusFilter("Tümü");
       }
       setModal(false);
