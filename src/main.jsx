@@ -35,6 +35,8 @@ function App() {
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [activeTab, setActiveTab] = useState("contacts");
+  const [uploadedLists, setUploadedLists] = useState([]);
+  const [listsLoading, setListsLoading] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const fileRef = useRef(null);
   const sentFileRef = useRef(null);
@@ -99,7 +101,10 @@ function App() {
     } catch (error) { setMailError(error.message || "E-posta açılamadı."); }
     finally { setMailDetailLoading(false); }
   };
-  useEffect(() => { if (authenticated && activeTab === "inbox") loadInbox(); }, [authenticated, activeTab]);
+  useEffect(() => { if (authenticated && activeTab === "inbox") loadInbox(); if (authenticated && activeTab === "lists") loadUploadedLists(); }, [authenticated, activeTab]);
+  const loadUploadedLists = async () => { setListsLoading(true); try { const response=await fetch("/api/uploaded-lists"); const data=await response.json(); if(!response.ok) throw new Error(data.error||"Listeler alınamadı."); setUploadedLists(data.lists||[]); } catch(error){ notify(error.message||"Yüklenen listeler alınamadı."); } finally { setListsLoading(false); } };
+  const registerUploadedList = async (file, count, type) => { const response=await fetch("/api/uploaded-lists",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:file.name,personCount:count,listType:type})}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Liste geçmişi kaydedilemedi."); setUploadedLists(items=>[data.list,...items]); };
+  const deleteUploadedList = async (id) => { if(!confirm("Bu yüklenen liste kaydı silinsin mi? Firma kayıtları etkilenmez.")) return; const response=await fetch("/api/uploaded-lists/"+encodeURIComponent(id),{method:"DELETE"}); const data=await response.json().catch(()=>({})); if(!response.ok) return notify(data.error||"Liste silinemedi."); setUploadedLists(items=>items.filter(item=>item.id!==id)); notify("Liste kaydı silindi. Firma kayıtları korunuyor."); };
   const closeMailTest = () => { setMailTestOpen(false); setMailTestPassword(""); setMailTestResult(null); setMailDiagResult(null); };
   const diagnoseMailServer = async () => {
     setMailDiagBusy(true); setMailDiagResult(null);
@@ -274,6 +279,7 @@ function App() {
       const saved = await save([...imported, ...records]);
       if (!saved) return;
       setSelected(imported[0].id);
+      await registerUploadedList(file, imported.length, "Firma listesi");
       notify(imported.length + " e-posta aktarıldı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + (skipped ? ". E-posta sütunu bulunamayan sayfa: " + skipped : "") + ".");
     } catch (error) {
       notify(error?.message || "Dosya okunamadı. Excel veya CSV dosyasını kontrol edin.");
@@ -304,6 +310,7 @@ function App() {
       const updated = records.map(r => emails.has(String(r.email || "").trim().toLowerCase()) ? { ...r, status: "Mail gönderildi" } : r);
       const saved = await save(updated);
       if (!saved) return;
+      await registerUploadedList(file, emails.size, "Mail gönderildi listesi");
       notify(matched.length + " firma Mail gönderildi olarak işaretlendi. Dosyada " + emails.size + " farklı e-posta vardı.");
     } catch (error) {
       notify(error?.message || "Gönderilen mail listesi okunamadı.");
@@ -326,24 +333,24 @@ function App() {
     } catch (error) { setAuthError(error.message || "Giriş başarısız."); }
   };
   const logout = async () => { await fetch("/api/auth/logout",{method:"POST"}); setAuthenticated(false); setRecords([]); };
-  const nav = [{id:"overview",label:"Genel Bakış",icon:LayoutDashboard},{id:"contacts",label:"Firma & E-postalar",icon:Users},{id:"inbox",label:"Gelen Kutusu",icon:Mail},{id:"reminders",label:"Hatırlatmalar",icon:CalendarClock}];
+  const nav = [{id:"overview",label:"Genel Bakış",icon:LayoutDashboard},{id:"contacts",label:"Firma & E-postalar",icon:Users},{id:"inbox",label:"Gelen Kutusu",icon:Mail},{id:"reminders",label:"Hatırlatmalar",icon:CalendarClock},{id:"lists",label:"Yüklenen listeler",icon:FileSpreadsheet},{id:"settings",label:"Ayarlar",icon:Settings2}];
   if (authLoading) return <div className="login-page"><div className="login-card"><div className="brand-mark"><Activity size={19}/></div><h1>Salesdesk CRM</h1><p>Güvenli oturum hazırlanıyor…</p></div></div>;
   if (!authenticated) return <div className="login-page"><form className="login-card" onSubmit={login}><div className="brand-mark"><Activity size={19}/></div><h1>Salesdesk CRM</h1><p>Devam etmek için yönetici şifrenizi girin.</p><label className="field"><span>Yönetici şifresi</span><input type="password" autoComplete="current-password" value={loginPassword} onChange={e=>setLoginPassword(e.target.value)} required autoFocus /></label>{authError&&<div className="auth-error">{authError}</div>}<button className="btn btn-primary" type="submit">Giriş yap</button></form></div>;
   return <div className="app-shell">
     <header className="topbar"><div className="brand"><div className="brand-mark"><Activity size={19}/></div><span>sales<span className="brand-light">desk</span></span><span className="brand-tag">CRM</span></div>
       <button className="mobile-toggle icon-btn" onClick={()=>setMobileMenu(!mobileMenu)}><Menu size={20}/></button>
       <nav className={mobileMenu?"main-nav show":"main-nav"}>{nav.map(n=><button key={n.id} className={activeTab===n.id?"nav-item active":"nav-item"} onClick={()=>{setActiveTab(n.id);setMobileMenu(false);}}><n.icon size={17}/>{n.label}</button>)}</nav>
-      <div className="top-actions"><button className="icon-btn" title="Gelen kutusu bağlantısı" onClick={()=>setMailTestOpen(true)}><Mail size={18}/></button><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
+      <div className="top-actions"><button className="icon-btn" title="Ayarlar" onClick={()=>setActiveTab("settings")}><Settings2 size={18}/></button><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler"><Bell size={18}/>{counts.reminders>0&&<i/>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
     </header>
     <main className="main-content">
-      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="inbox"?"GELEN KUTUSU":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="inbox"?"Gelen Kutusu":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions"><button className="btn btn-secondary" onClick={()=>setMailTestOpen(true)}><Mail size={16}/> E-posta bağlantısı</button><button className="btn btn-secondary" disabled={importing} onClick={()=>fileRef.current?.click()}><Upload size={16}/> {importing ? "Liste yükleniyor…" : "Liste yükle"}</button><button className="btn btn-secondary" disabled={importing} onClick={()=>sentFileRef.current?.click()}><Mail size={16}/> Mail gönderildi listesi</button><input ref={sentFileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importSentMailList}/><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/></div></div>
+      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA & E-POSTALAR":activeTab==="inbox"?"GELEN KUTUSU":activeTab==="reminders"?"HATIRLATMALAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma & E-postalar":activeTab==="inbox"?"Gelen Kutusu":activeTab==="reminders"?"Hatırlatmalar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions">{activeTab==="contacts"&&<><button className="btn btn-secondary" disabled={importing} onClick={()=>fileRef.current?.click()}><Upload size={16}/> {importing ? "Liste yükleniyor…" : "Liste yükle"}</button><button className="btn btn-secondary" disabled={importing} onClick={()=>sentFileRef.current?.click()}><Mail size={16}/> Mail gönderildi listesi</button><input ref={sentFileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importSentMailList}/><input ref={fileRef} type="file" accept=".csv,.txt,.xlsx,.xls" hidden onChange={importFile}/><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button></>}</div></div>
       <section className="stats-grid">
         <div className="stat-card"><div className="stat-top"><span>Toplam firma</span><span className="stat-icon blue"><Building2 size={17}/></span></div><strong>{counts.total}</strong><small>Kayıtlı firma ve e-posta</small></div>
         <div className="stat-card"><div className="stat-top"><span>Teklif iletildi</span><span className="stat-icon violet"><Mail size={17}/></span></div><strong>{counts.offered}</strong><small>Geri dönüş bekleniyor</small></div>
         <div className="stat-card"><div className="stat-top"><span>Aktif müşteriler</span><span className="stat-icon green"><Check size={17}/></span></div><strong>{counts.active}</strong><small>Aktif iş ortaklıkları</small></div>
         <div className="stat-card"><div className="stat-top"><span>Hatırlatmalar</span><span className="stat-icon orange"><Bell size={17}/></span></div><strong>{counts.reminders}</strong><small>Planlanmış takip işlemi</small></div>
       </section>
-      {activeTab==="inbox" ? <section className="inbox-workspace">
+      {activeTab==="settings" ? <section className="reminders-panel"><div className="panel-head"><div><h2>E-posta bağlantısı</h2><span>Gelen kutusu bağlantı ayarları</span></div><button className="btn btn-primary" onClick={()=>setMailTestOpen(true)}><Mail size={16}/> Bağlantıyı yapılandır / test et</button></div><div className="mail-server-note"><b>IMAP sunucusu</b><span>pm.paynkolay.com.tr · 993 · SSL/TLS</span></div><p className="mail-privacy-note">E-posta kullanıcı bilgileri bağlantı testi ekranında girilir. Parola kalıcı olarak kaydedilmez.</p></section> : activeTab==="lists" ? <section className="reminders-panel"><div className="panel-head"><div><h2>Yüklenen listeler</h2><span>Yükleme geçmişi ve liste kayıtları</span></div><strong>{uploadedLists.length} liste</strong></div>{listsLoading?<div className="empty-state">Listeler yükleniyor…</div>:uploadedLists.length?uploadedLists.map(item=><div className="reminder-row" key={item.id}><div className="reminder-icon"><FileSpreadsheet size={18}/></div><div className="reminder-copy"><b>{item.name}</b><span>{item.listType} · {Number(item.personCount).toLocaleString("tr-TR")} kişi</span></div><strong>{new Date(item.uploadedAt).toLocaleString("tr-TR",{dateStyle:"medium",timeStyle:"short"})}</strong><button className="btn btn-secondary btn-small" onClick={()=>deleteUploadedList(item.id)}><Trash2 size={15}/> Sil</button></div>):<div className="empty-state"><FileSpreadsheet size={28}/><b>Henüz yüklenen liste yok</b><span>Firma listeleri ve mail gönderildi listeleri burada saklanır.</span></div>}</section> : activeTab==="inbox" ? <section className="inbox-workspace">
         <div className="inbox-list-panel">
           <div className="panel-head"><div><h2>Gelen e-postalar</h2><span>{mailMessages.length} mesaj · Son 50 e-posta</span></div><button className="btn btn-secondary btn-small" onClick={loadInbox} disabled={mailLoading}><Activity size={14}/> Yenile</button></div>
           {mailLoading && <div className="empty-state"><Activity size={24}/><b>Gelen kutusu yükleniyor…</b></div>}
