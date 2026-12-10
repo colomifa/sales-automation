@@ -26,21 +26,22 @@ function extractEmailAddress(value) {
   const match = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
   return match ? match[0].toLowerCase() : "";
 }
+function readSavedUi() { try { return JSON.parse(localStorage.getItem("sales-crm-ui")) || {}; } catch { return {}; } }
 function App() {
   const [records, setRecords] = useState(() => { try { return JSON.parse(localStorage.getItem("sales-crm-records")) || initial; } catch { return initial; } });
-  const [selected, setSelected] = useState(1);
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("Tümü");
-  const [partnerFilter, setPartnerFilter] = useState("Tümü");
+  const [selected, setSelected] = useState(() => readSavedUi().selected ?? 1);
+  const [query, setQuery] = useState(() => readSavedUi().query || "");
+  const [statusFilter, setStatusFilter] = useState(() => readSavedUi().statusFilter || "Tümü");
+  const [partnerFilter, setPartnerFilter] = useState(() => readSavedUi().partnerFilter || "Tümü");
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [activeTab, setActiveTab] = useState("contacts");
+  const [activeTab, setActiveTab] = useState(() => readSavedUi().activeTab || "contacts");
   const [uploadedLists, setUploadedLists] = useState([]);
   const [listsLoading, setListsLoading] = useState(false);
   const [emailActivities, setEmailActivities] = useState([]);
   const [activitiesLoading, setActivitiesLoading] = useState(false);
-  const [activityFilter, setActivityFilter] = useState("all");
-  const [contactView, setContactView] = useState("pool");
+  const [activityFilter, setActivityFilter] = useState(() => readSavedUi().activityFilter || "all");
+  const [contactView, setContactView] = useState(() => readSavedUi().contactView || "pool");
   const [startProcessOpen, setStartProcessOpen] = useState(false);
   const [startProcessStatus, setStartProcessStatus] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -51,8 +52,8 @@ function App() {
   const [importing, setImporting] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
   const [saveFormError, setSaveFormError] = useState("");
-  const [visibleCount, setVisibleCount] = useState(10);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(() => readSavedUi().visibleCount || 10);
+  const [detailOpen, setDetailOpen] = useState(() => !!readSavedUi().detailOpen);
   const [authenticated, setAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginPassword, setLoginPassword] = useState("");
@@ -71,6 +72,10 @@ function App() {
   const [mailDetailLoading, setMailDetailLoading] = useState(false);
 
   useEffect(() => {
+    try { localStorage.setItem("sales-crm-ui", JSON.stringify({ activeTab, contactView, selected, query, statusFilter, partnerFilter, activityFilter, visibleCount, detailOpen })); } catch {}
+  }, [activeTab, contactView, selected, query, statusFilter, partnerFilter, activityFilter, visibleCount, detailOpen]);
+
+  useEffect(() => {
     let live = true;
     fetch("/api/auth/session").then(r => r.json()).then(session => {
       if (!live) return;
@@ -78,7 +83,7 @@ function App() {
       if (session.authenticated) return fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => {
         if (!live) return;
         setRecords(data); try { localStorage.setItem("sales-crm-records", JSON.stringify(data)); } catch {}
-        if (data.length) setSelected(data[0].id);
+        setSelected(current => data.some(r => String(r.id) === String(current)) ? current : (data[0]?.id ?? null));
       });
     }).catch(() => { if (live) setAuthError("Sunucuya bağlanılamadı. Biraz sonra tekrar deneyin."); })
       .finally(() => { if (live) setAuthLoading(false); });
