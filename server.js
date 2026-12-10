@@ -246,7 +246,7 @@ async function mailBridgeRequest(path, method = "GET") {
 app.get("/api/mail/inbox", requireAuth, async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
-    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    const limit = Math.max(1, Math.min(1000, Number(req.query.limit) || 30));
     res.json(await mailBridgeRequest("/api/mail/inbox?limit=" + limit));
   } catch (error) {
     console.error("GET /api/mail/inbox:", error.message);
