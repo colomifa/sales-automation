@@ -507,8 +507,7 @@ function App() {
         <form className="stat-card overview-action-card overview-search-card" onSubmit={e=>{e.preventDefault();navigateTab("contacts");setContactView("all");setStatusFilter("Tümü");setPartnerFilter("Tümü");setVisibleCount(100);setDetailOpen(false);}}>
           <div className="stat-top"><span>Firma ara</span><span className="stat-icon violet"><Search size={17}/></span></div>
           <div className="overview-action-search"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Firma adı, e-posta veya telefon" aria-label="Firma ara"/></div>
-          <small>Firma kayıtlarında arama yapın</small>
-          <button className="overview-card-hit" type="submit" aria-label="Firmalarda ara"/>
+          <div className="overview-search-footer"><small>Firma kayıtlarında arama yapın</small><button className="overview-card-submit" type="submit">Ara <ChevronRight size={13}/></button></div>
         </form>
         <button type="button" className="stat-card overview-action-card" onClick={()=>fileRef.current?.click()}><div className="stat-top"><span>Liste yükle</span><span className="stat-icon green"><Upload size={17}/></span></div><strong><FileSpreadsheet size={22}/></strong><small>Firma listesini içe aktarın</small></button>
         <button type="button" className="stat-card overview-action-card" onClick={openNew}><div className="stat-top"><span>Kişi ekle</span><span className="stat-icon blue"><Plus size={17}/></span></div><strong><Users size={22}/></strong><small>Yeni firma / kişi kaydı oluşturun</small></button>
