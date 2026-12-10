@@ -306,7 +306,7 @@ app.put("/api/contacts", requireAuth, async (req, res) => {
         const vals = [
           String(r.id ?? crypto.randomUUID()), String(r.email).trim().toLowerCase(),
           r.company || "", r.phone || "", r.revenue || "", r.provider || "",
-          r.commission || "", r.website || "", r.partner || "N Kolay",
+          r.commission || "", r.website || "", r.partner || "",
           r.status || "", !!r.isInSalesProcess, r.reason || "", r.notes || "",
           r.reminder || "", r.reminderType || "Ara"
         ];
