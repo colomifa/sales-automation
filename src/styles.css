@@ -71,3 +71,17 @@
 .today-notification-copy b{font-size:11px;color:#3f4b5f}.today-notification-copy span,.today-notification-copy small{font-size:10px;color:#8993a3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .today-notifications .empty-state.compact{min-height:70px;padding:12px}
 @media(max-width:780px){.notification-popover{right:12px;top:58px}}
+
+/* Dashboard firm search */
+.overview-search{padding:24px;margin:0 0 18px;background:linear-gradient(120deg,#f5f7ff 0%,#fbfcff 58%,#f1f5ff 100%);border:1px solid #e2e9ff;border-radius:12px}
+.overview-search-heading{display:flex;align-items:center;gap:13px;margin-bottom:18px}
+.overview-search-icon{width:42px;height:42px;border-radius:12px;background:#e6edff;color:#315ee8;display:grid;place-items:center;flex-shrink:0}
+.overview-search-heading h2{font:750 21px Manrope,sans-serif;letter-spacing:-.5px;color:#202938;margin:4px 0 3px}
+.overview-search-heading p{margin:0;color:#7e899b;font-size:11px}
+.overview-search-form{display:flex;align-items:center;gap:10px}
+.overview-search-input{height:48px;display:flex;align-items:center;gap:11px;flex:1;min-width:0;padding:0 14px;background:#fff;border:1px solid #dfe5f0;border-radius:9px;color:#8793a6;box-shadow:0 2px 5px #253b6b08}
+.overview-search-input:focus-within{border-color:#91a8f5;box-shadow:0 0 0 3px #315ee814}
+.overview-search-input input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#344054;font-size:12px}
+.overview-search-input input::placeholder{color:#a3adbc}
+.overview-search-form>.btn{height:48px;padding:0 18px}
+@media(max-width:780px){.overview-search{padding:18px}.overview-search-form{align-items:stretch;flex-direction:column}.overview-search-form>.btn{width:100%}.overview-search-heading h2{font-size:19px}}
