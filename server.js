@@ -109,6 +109,14 @@ async function initializeDatabase() {
   await pool.query("UPDATE crm_contacts SET is_in_sales_process = TRUE WHERE COALESCE(status,'') <> '' AND is_in_sales_process = FALSE");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_idx ON crm_contacts (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
+  await pool.query(`CREATE TABLE IF NOT EXISTS crm_reminder_notifications (
+    id TEXT PRIMARY KEY, contact_id TEXT NOT NULL, reminder_at TEXT NOT NULL,
+    title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at TIMESTAMPTZ, completed_at TIMESTAMPTZ, email_attempted_at TIMESTAMPTZ,
+    email_sent_at TIMESTAMPTZ, email_error TEXT, UNIQUE(contact_id, reminder_at)
+  )`);
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_reminder_notifications_created_idx ON crm_reminder_notifications (created_at DESC)");
+
 }
 
 const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type"];
@@ -217,7 +225,7 @@ app.post("/api/mail/test", requireAuth, async (req, res) => {
 
 // Private server-to-server proxy for the VPS IMAP bridge.
 // The bridge token is never exposed to the browser.
-async function mailBridgeRequest(path, method = "GET") {
+async function mailBridgeRequest(path, method = "GET", body = {}) {
   const base = String(process.env.MAIL_BRIDGE_URL || "").replace(/\/+$/, "");
   const token = process.env.MAIL_BRIDGE_TOKEN || "";
   if (!base || !token) {
@@ -231,7 +239,7 @@ async function mailBridgeRequest(path, method = "GET") {
     const response = await fetch(base + path, {
       method,
       headers: { Authorization: "Bearer " + token, ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
-      ...(method === "POST" ? { body: "{}" } : {}),
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
       signal: controller.signal
     });
     const data = await response.json().catch(() => ({}));
@@ -273,7 +281,145 @@ app.post("/api/mail/message/:uid/seen", requireAuth, async (req, res) => {
   }
 });
 
-app.get("/api/email-activities", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT a.*,c.company FROM crm_email_activities a LEFT JOIN crm_contacts c ON LOWER(c.email)=LOWER(a.email) ORDER BY a.occurred_at DESC LIMIT 2000"); res.json({activities:rows.map(r=>({id:r.id,contactId:r.contact_id,email:r.email,company:r.company,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}))}); } catch(error) { console.error("GET email activities",error); res.status(500).json({error:"E-posta hareketleri alınamadı."}); } });
+
+const REMINDER_EMAIL_TO = "tuba.uludag@pm.paynkolay.com.tr";
+async function processDueReminders() {
+  const { rows } = await pool.query(`
+    SELECT id,email,company,reminder,reminder_type FROM crm_contacts
+    WHERE COALESCE(reminder,'') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}, async (_req,res) => { try { const {rows}=await pool.query("SELECT a.*,c.company FROM crm_email_activities a LEFT JOIN crm_contacts c ON LOWER(c.email)=LOWER(a.email) ORDER BY a.occurred_at DESC LIMIT 2000"); res.json({activities:rows.map(r=>({id:r.id,contactId:r.contact_id,email:r.email,company:r.company,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}))}); } catch(error) { console.error("GET email activities",error); res.status(500).json({error:"E-posta hareketleri alınamadı."}); } });
+app.post("/api/email-activities", requireAuth, async (req,res) => { const email=String(req.body?.email||"").trim().toLowerCase(); const type=String(req.body?.type||""); const allowed=["sent","reminder_sent","reply_received","delivery_error"]; if(!email||!email.includes("@")||!allowed.includes(type)) return res.status(400).json({error:"Geçerli e-posta adresi ve kategori gerekli."}); const subject=String(req.body?.subject||"").slice(0,500); const details=String(req.body?.details||"").slice(0,3000); const sourceUid=String(req.body?.sourceUid||"").slice(0,255)||null; try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_email_activities(id,contact_id,email,type,subject,details,source_uid) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (source_uid) DO NOTHING RETURNING id,contact_id,email,type,subject,details,occurred_at,source_uid",[id,String(req.body?.contactId||"")||null,email,type,subject,details,sourceUid]); if(!rows.length) return res.json({ok:true,duplicate:true}); const r=rows[0]; res.json({ok:true,activity:{id:r.id,contactId:r.contact_id,email:r.email,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}}); } catch(error) { console.error("POST email activity",error); res.status(500).json({error:"E-posta hareketi kaydedilemedi."}); } });
+
+app.get("/api/uploaded-lists", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT id,name,person_count,list_type,uploaded_at FROM crm_uploaded_lists ORDER BY uploaded_at DESC"); res.json({lists:rows.map(r=>({id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}))}); } catch(error) { console.error("GET uploaded lists",error); res.status(500).json({error:"Yüklenen listeler alınamadı."}); } });
+app.post("/api/uploaded-lists", requireAuth, async (req,res) => { const name=String(req.body?.name||"").trim().slice(0,255); const count=Number(req.body?.personCount); const type=String(req.body?.listType||"Firma listesi").slice(0,80); if(!name||!Number.isInteger(count)||count<0) return res.status(400).json({error:"Liste adı ve kişi sayısı gerekli."}); try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_uploaded_lists(id,name,person_count,list_type) VALUES($1,$2,$3,$4) RETURNING id,name,person_count,list_type,uploaded_at",[id,name,count,type]); const r=rows[0]; res.json({list:{id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}}); } catch(error) { console.error("POST uploaded lists",error); res.status(500).json({error:"Liste geçmişi kaydedilemedi."}); } });
+app.delete("/api/uploaded-lists/:id", requireAuth, async (req,res) => { try { const result=await pool.query("DELETE FROM crm_uploaded_lists WHERE id=$1",[String(req.params.id)]); if(!result.rowCount) return res.status(404).json({error:"Liste bulunamadı."}); res.json({ok:true}); } catch(error) { console.error("DELETE uploaded list",error); res.status(500).json({error:"Liste silinemedi."}); } });
+
+app.get("/api/contacts", requireAuth, async (_req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
+    res.json(rows.map(mapRow));
+  } catch (error) {
+    console.error("GET /api/contacts", error);
+    res.status(500).json({ error: "Kayıtlar alınamadı." });
+  }
+});
+
+app.post("/api/contacts/create", requireAuth, async (req, res) => {
+  const r = req.body?.record;
+  const email = String(r?.email || "").trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Geçerli bir e-posta adresi gerekli." });
+  const id = String(r?.id || crypto.randomUUID());
+  const vals = [
+    id, email, r.company || "", r.phone || "", r.revenue || "", r.provider || "",
+    r.commission || "", r.website || "", r.partner || "", r.status || "", !!r.isInSalesProcess,
+    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara"
+  ];
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO crm_contacts (${columns.join(",")}, updated_at) VALUES (${vals.map((_, i) => "$" + (i + 1)).join(",")}, NOW()) RETURNING *`,
+      vals
+    );
+    res.json({ ok: true, record: mapRow(rows[0]) });
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
+    console.error("POST /api/contacts/create", error);
+    res.status(500).json({ error: "Firma kaydedilemedi." });
+  }
+});
+
+app.put("/api/contacts", requireAuth, async (req, res) => {
+  if (!Array.isArray(req.body?.records)) return res.status(400).json({ error: "records dizisi gerekli." });
+  const records = req.body.records;
+  if (records.length > 100000) return res.status(413).json({ error: "Tek seferde en fazla 100.000 kayıt gönderilebilir." });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("DELETE FROM crm_contacts");
+    for (let i = 0; i < records.length; i += 250) {
+      const batch = records.slice(i, i + 250).filter(r => r.email && String(r.email).includes("@"));
+      if (!batch.length) continue;
+      const values = [];
+      const tuples = batch.map((r, rowIndex) => {
+        const vals = [
+          String(r.id ?? crypto.randomUUID()), String(r.email).trim().toLowerCase(),
+          r.company || "", r.phone || "", r.revenue || "", r.provider || "",
+          r.commission || "", r.website || "", r.partner || "",
+          r.status || "", !!r.isInSalesProcess, r.reason || "", r.notes || "",
+          r.reminder || "", r.reminderType || "Ara"
+        ];
+        const offset = rowIndex * columns.length;
+        values.push(...vals);
+        return `(${vals.map((_, n) => "$" + (offset + n + 1)).join(",")}, NOW())`;
+      });
+      await client.query(
+        `INSERT INTO crm_contacts (${columns.join(",")}, updated_at) VALUES ${tuples.join(",")}`,
+        values
+      );
+    }
+    await client.query("COMMIT");
+    const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
+    res.json({ ok: true, count: rows.length, records: rows.map(mapRow) });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("PUT /api/contacts", error);
+    res.status(500).json({ error: "Kayıtlar kaydedilemedi." });
+  } finally { client.release(); }
+});
+
+app.use(express.static(path.join(__dirname, "dist")));
+app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "dist", "index.html")));
+
+initializeDatabase().then(() => {\n  processDueReminders().catch(error => console.error("Reminder scheduler:", error.message));\n  setInterval(() => processDueReminders().catch(error => console.error("Reminder scheduler:", error.message)), 30000);
+  app.listen(port, "0.0.0.0", () => console.log(`Sales CRM listening on ${port}`));
+}).catch(error => {
+  console.error("Database initialization failed", error);
+  process.exit(1);
+});
+
+process.on("SIGTERM", async () => { await pool.end(); process.exit(0); });
+
+      AND (reminder::timestamp AT TIME ZONE 'Europe/Istanbul') <= NOW()
+  `);
+  for (const c of rows) {
+    const title = (c.company || c.email) + " · " + (c.reminder_type || "Takip");
+    const body = "Planlanan takip zamanı geldi. Firma: " + (c.company || c.email) + "\nE-posta: " + c.email + "\nTakip türü: " + (c.reminder_type || "Takip") + "\nPlanlanan zaman: " + c.reminder;
+    await pool.query("INSERT INTO crm_reminder_notifications(id,contact_id,reminder_at,title,body) VALUES($1,$2,$3,$4,$5) ON CONFLICT(contact_id,reminder_at) DO NOTHING", [crypto.randomUUID(),c.id,c.reminder,title,body]);
+  }
+  const due = await pool.query(`
+    SELECT id,title,body FROM crm_reminder_notifications
+    WHERE completed_at IS NULL AND email_sent_at IS NULL
+      AND (email_attempted_at IS NULL OR email_attempted_at < NOW()-INTERVAL '15 minutes')
+      AND created_at >= NOW()-INTERVAL '30 days' ORDER BY created_at LIMIT 20
+  `);
+  for (const n of due.rows) {
+    await pool.query("UPDATE crm_reminder_notifications SET email_attempted_at=NOW(),email_error=NULL WHERE id=$1",[n.id]);
+    try {
+      await mailBridgeRequest("/api/mail/send","POST",{to:REMINDER_EMAIL_TO,subject:"CRM hatırlatması: "+n.title,text:n.body});
+      await pool.query("UPDATE crm_reminder_notifications SET email_sent_at=NOW(),email_error=NULL WHERE id=$1",[n.id]);
+    } catch (e) {
+      await pool.query("UPDATE crm_reminder_notifications SET email_error=$2 WHERE id=$1",[n.id,String(e.message||"E-posta gönderilemedi").slice(0,500)]);
+      console.error("Reminder email failed:",n.id,e.message);
+    }
+  }
+}
+app.get("/api/notifications",requireAuth,async(_req,res)=>{
+  try {
+    const {rows}=await pool.query(`SELECT n.*,c.email,c.company FROM crm_reminder_notifications n
+      LEFT JOIN crm_contacts c ON c.id=n.contact_id
+      WHERE n.created_at >= (date_trunc('day',NOW() AT TIME ZONE 'Europe/Istanbul') AT TIME ZONE 'Europe/Istanbul')
+      AND n.created_at < ((date_trunc('day',NOW() AT TIME ZONE 'Europe/Istanbul')+INTERVAL '1 day') AT TIME ZONE 'Europe/Istanbul')
+      ORDER BY n.created_at DESC`);
+    res.json({notifications:rows.map(r=>({id:r.id,contactId:r.contact_id,reminderAt:r.reminder_at,title:r.title,body:r.body,createdAt:r.created_at,read:!!r.read_at,completed:!!r.completed_at,emailSent:!!r.email_sent_at,emailError:r.email_error,email:r.email,company:r.company}))});
+  } catch(e) { console.error("GET notifications",e); res.status(500).json({error:"Bildirimler alınamadı."}); }
+});
+app.post("/api/notifications/:id/read",requireAuth,async(req,res)=>{
+  try { await pool.query("UPDATE crm_reminder_notifications SET read_at=COALESCE(read_at,NOW()) WHERE id=$1",[String(req.params.id)]); res.json({ok:true}); }
+  catch(e) { res.status(500).json({error:"Bildirim güncellenemedi."}); }
+});
+app.post("/api/notifications/:id/complete",requireAuth,async(req,res)=>{
+  try { await pool.query("UPDATE crm_reminder_notifications SET completed_at=COALESCE(completed_at,NOW()),read_at=COALESCE(read_at,NOW()) WHERE id=$1",[String(req.params.id)]); res.json({ok:true}); }
+  catch(e) { res.status(500).json({error:"Hatırlatma tamamlanamadı."}); }
+});
+\napp.get("/api/email-activities", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT a.*,c.company FROM crm_email_activities a LEFT JOIN crm_contacts c ON LOWER(c.email)=LOWER(a.email) ORDER BY a.occurred_at DESC LIMIT 2000"); res.json({activities:rows.map(r=>({id:r.id,contactId:r.contact_id,email:r.email,company:r.company,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}))}); } catch(error) { console.error("GET email activities",error); res.status(500).json({error:"E-posta hareketleri alınamadı."}); } });
 app.post("/api/email-activities", requireAuth, async (req,res) => { const email=String(req.body?.email||"").trim().toLowerCase(); const type=String(req.body?.type||""); const allowed=["sent","reminder_sent","reply_received","delivery_error"]; if(!email||!email.includes("@")||!allowed.includes(type)) return res.status(400).json({error:"Geçerli e-posta adresi ve kategori gerekli."}); const subject=String(req.body?.subject||"").slice(0,500); const details=String(req.body?.details||"").slice(0,3000); const sourceUid=String(req.body?.sourceUid||"").slice(0,255)||null; try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_email_activities(id,contact_id,email,type,subject,details,source_uid) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (source_uid) DO NOTHING RETURNING id,contact_id,email,type,subject,details,occurred_at,source_uid",[id,String(req.body?.contactId||"")||null,email,type,subject,details,sourceUid]); if(!rows.length) return res.json({ok:true,duplicate:true}); const r=rows[0]; res.json({ok:true,activity:{id:r.id,contactId:r.contact_id,email:r.email,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}}); } catch(error) { console.error("POST email activity",error); res.status(500).json({error:"E-posta hareketi kaydedilemedi."}); } });
 
 app.get("/api/uploaded-lists", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT id,name,person_count,list_type,uploaded_at FROM crm_uploaded_lists ORDER BY uploaded_at DESC"); res.json({lists:rows.map(r=>({id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}))}); } catch(error) { console.error("GET uploaded lists",error); res.status(500).json({error:"Yüklenen listeler alınamadı."}); } });
