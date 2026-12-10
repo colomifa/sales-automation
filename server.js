@@ -368,7 +368,8 @@ app.put("/api/contacts", requireAuth, async (req, res) => {
 app.use(express.static(path.join(__dirname, "dist")));
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "dist", "index.html")));
 
-initializeDatabase().then(() => {\n  processDueReminders().catch(error => console.error("Reminder scheduler:", error.message));\n  setInterval(() => processDueReminders().catch(error => console.error("Reminder scheduler:", error.message)), 30000);
+initializeDatabase().then(() => {
+  processDueReminders().catch(error => console.error("Reminder scheduler:", error.message));\n  setInterval(() => processDueReminders().catch(error => console.error("Reminder scheduler:", error.message)), 30000);
   app.listen(port, "0.0.0.0", () => console.log(`Sales CRM listening on ${port}`));
 }).catch(error => {
   console.error("Database initialization failed", error);
