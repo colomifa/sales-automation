@@ -217,7 +217,7 @@ app.post("/api/mail/test", requireAuth, async (req, res) => {
 
 // Private server-to-server proxy for the VPS IMAP bridge.
 // The bridge token is never exposed to the browser.
-async function mailBridgeRequest(path, method = "GET") {
+async function mailBridgeRequest(path, method = "GET", payload = {}) {
   const base = String(process.env.MAIL_BRIDGE_URL || "").replace(/\/+$/, "");
   const token = process.env.MAIL_BRIDGE_TOKEN || "";
   if (!base || !token) {
@@ -231,7 +231,7 @@ async function mailBridgeRequest(path, method = "GET") {
     const response = await fetch(base + path, {
       method,
       headers: { Authorization: "Bearer " + token, ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
-      ...(method === "POST" ? { body: "{}" } : {}),
+      ...(method === "POST" ? { body: JSON.stringify(payload) } : {}),
       signal: controller.signal
     });
     const data = await response.json().catch(() => ({}));
@@ -243,6 +243,21 @@ async function mailBridgeRequest(path, method = "GET") {
     return data;
   } finally { clearTimeout(timeout); }
 }
+app.post("/api/mail/send", requireAuth, async (req, res) => {
+  const to = String(req.body?.to || "").trim();
+  const subject = String(req.body?.subject || "").trim().slice(0, 500);
+  const textBody = String(req.body?.text || "").trim().slice(0, 30000);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return res.status(400).json({ error: "Geçerli bir alıcı e-posta adresi girin." });
+  if (!subject || !textBody) return res.status(400).json({ error: "Konu ve mesaj zorunludur." });
+  try {
+    const result = await mailBridgeRequest("/api/mail/send", "POST", { to, subject, text: textBody });
+    res.json({ ok: true, messageId: result.messageId || null, message: "E-posta gönderim sunucusuna iletildi." });
+  } catch (error) {
+    console.error("POST /api/mail/send:", error.message);
+    res.status(error.status || 502).json({ error: error.message || "E-posta gönderilemedi." });
+  }
+});
+
 app.get("/api/mail/inbox", requireAuth, async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
