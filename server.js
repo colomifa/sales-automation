@@ -236,7 +236,9 @@ async function mailBridgeRequest(path, method = "GET", payload = {}) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const error = new Error(data.error || "E-posta sunucusundan yanıt alınamadı.");
+      const detail = String(data.detail || data.message || "").trim();
+      const summary = String(data.error || "E-posta sunucusundan yanıt alınamadı.").trim();
+      const error = new Error(detail && detail !== summary ? summary + " — " + detail : summary);
       error.status = response.status;
       throw error;
     }
