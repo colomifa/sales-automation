@@ -162,7 +162,7 @@ function App() {
   const todayNotifications=notifications.filter(n=>!n.completed);
   const todayDateKey = dateKey(new Date());
   const todayContactReminders = records.filter(r => r.reminder && !r.reminderCompleted && dateKey(r.reminder) === todayDateKey).sort((a,b) => String(a.reminder).localeCompare(String(b.reminder)));
-  const loadInbox = async (force = false) => {
+  const loadInbox = async (force = true) => {
     if (!force && mailInboxLoaded.current) return;
     if (mailInboxRequest.current) return mailInboxRequest.current;
     setMailLoading(true); setMailError("");
@@ -199,7 +199,16 @@ function App() {
     finally { setMailDetailLoading(false); }
   };
   useEffect(()=>{if(!authenticated)return;loadNotifications();const t=setInterval(loadNotifications,30000);return()=>clearInterval(t);},[authenticated]);
-  useEffect(() => { if (authenticated && (activeTab === "inbox" || activeTab === "overview")) loadInbox(); if (authenticated && activeTab === "lists") loadUploadedLists(); if (authenticated && activeTab === "emailTracking") loadEmailActivities(); }, [authenticated, activeTab]);
+  useEffect(() => {
+    if (!authenticated) return;
+    if (activeTab === "inbox" || activeTab === "overview") {
+      loadInbox(true);
+      const interval = setInterval(() => loadInbox(true), activeTab === "inbox" ? 30000 : 60000);
+      return () => clearInterval(interval);
+    }
+    if (activeTab === "lists") loadUploadedLists();
+    if (activeTab === "emailTracking") loadEmailActivities();
+  }, [authenticated, activeTab]);
   const loadEmailActivities = async () => { setActivitiesLoading(true); try { const response=await fetch("/api/email-activities"); const data=await response.json(); if(!response.ok) throw new Error(data.error||"E-posta hareketleri alınamadı."); setEmailActivities(data.activities||[]); } catch(error){ notify(error.message||"E-posta hareketleri alınamadı."); } finally { setActivitiesLoading(false); } };
   const createEmailActivity = async (payload, showNotice=true) => { try { const response=await fetch("/api/email-activities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"E-posta hareketi kaydedilemedi."); if(data.activity) setEmailActivities(items=>[data.activity,...items.filter(x=>x.id!==data.activity.id)]); if(showNotice) notify("E-posta hareketi kaydedildi."); return true; } catch(error){ if(showNotice) notify(error.message||"E-posta hareketi kaydedilemedi."); return false; } };
   const openMailComposer = (record = null) => { setMailComposeTo(record?.email || ""); setMailComposeSubject(""); setMailComposeBody(""); setMailComposeOpen(true); };
