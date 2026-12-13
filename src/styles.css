@@ -110,3 +110,14 @@ button.overview-action-card:hover,.overview-action-card:hover{transform:translat
 .reminder-row.today{background:#effaf3;border-top-color:#d5efdf}.reminder-row.today .reminder-icon{background:#dff5e7;color:#218653}.reminder-row.today .reminder-copy b,.reminder-row.today>strong{color:#187447}
 .reminder-row.completed{background:#f6f7f9;opacity:.72}.reminder-row.completed .reminder-copy b{text-decoration:line-through;color:#788292}
 .reminder-done-label{font-size:10px;font-weight:700;color:#218653;background:#e2f5e9;border-radius:6px;padding:6px 9px;white-space:nowrap}
+
+.reminder-group-title{display:flex;align-items:center;gap:8px;margin:18px 0 8px;font-size:13px;font-weight:700;color:#344054}
+.reminder-group-title span{font-size:11px;border-radius:20px;background:#eef1f5;padding:2px 7px;color:#667085}
+.completed-reminders-section{margin-top:26px;padding-top:16px;border-top:1px solid #e7eaf0}
+.reminder-check{width:24px;height:24px;flex:0 0 24px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;margin-right:2px}
+.reminder-check input{position:absolute;opacity:0;width:1px;height:1px}
+.reminder-check span{width:16px;height:16px;border:1.5px solid #98a2b3;border-radius:4px;background:#fff;display:block;position:relative}
+.reminder-check input:checked+span{background:#218653;border-color:#218653}
+.reminder-check input:checked+span:after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.reminder-check input:focus-visible+span{outline:2px solid #7aa7ff;outline-offset:2px}
+.reminder-row.completed .reminder-copy b{text-decoration:line-through;color:#788292}
