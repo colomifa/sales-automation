@@ -104,3 +104,9 @@ button.overview-action-card:hover,.overview-action-card:hover{transform:translat
 .overview-action-card.has-today-alert .stat-top>span:first-child,.overview-action-card.has-today-alert>strong,.overview-action-card.has-today-alert>small{color:#c73535}
 .overview-action-card.has-today-alert .stat-icon{background:#ffe5e5;color:#d22f37}
 @media(max-width:780px){.overview-action-card{min-height:118px}.overview-search-card{padding:14px}}
+
+/* Reminder status colors and completion state */
+.reminder-row.overdue{background:#fff1f0;border-top-color:#f7d4d1}.reminder-row.overdue .reminder-icon{background:#ffe1df;color:#c83c35}.reminder-row.overdue .reminder-copy b,.reminder-row.overdue>strong{color:#b8322b}
+.reminder-row.today{background:#effaf3;border-top-color:#d5efdf}.reminder-row.today .reminder-icon{background:#dff5e7;color:#218653}.reminder-row.today .reminder-copy b,.reminder-row.today>strong{color:#187447}
+.reminder-row.completed{background:#f6f7f9;opacity:.72}.reminder-row.completed .reminder-copy b{text-decoration:line-through;color:#788292}
+.reminder-done-label{font-size:10px;font-weight:700;color:#218653;background:#e2f5e9;border-radius:6px;padding:6px 9px;white-space:nowrap}
