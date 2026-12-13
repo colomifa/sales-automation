@@ -335,6 +335,21 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
   }
 });
 
+app.patch("/api/contacts/:id/reminder-completion", requireAuth, async (req, res) => {
+  try {
+    const completed = req.body?.completed === true;
+    const { rows } = await pool.query(
+      "UPDATE crm_contacts SET reminder_completed = $2, reminder_completed_at = $3, updated_at = NOW() WHERE id = $1 RETURNING *",
+      [req.params.id, completed, completed ? new Date() : null]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Hatırlatma kaydı bulunamadı." });
+    res.json({ ok: true, record: mapRow(rows[0]) });
+  } catch (error) {
+    console.error("PATCH reminder completion", error);
+    res.status(500).json({ error: "Hatırlatma güncellenemedi." });
+  }
+});
+
 app.put("/api/contacts", requireAuth, async (req, res) => {
   if (!Array.isArray(req.body?.records)) return res.status(400).json({ error: "records dizisi gerekli." });
   const records = req.body.records;
