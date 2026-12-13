@@ -15,6 +15,8 @@ const initial = [
   { id: 5, email: "iletisim@monamoda.com", company: "Mona Moda", phone: "+90 212 555 40 12", revenue: "₺9.500.000", provider: "iyzico", commission: "3,20", website: "https://monamoda.com", partner: "Aköde", status: "", reason: "", notes: "Aktif müşteri. Aylık hacim kontrolü.", reminder: "", reminderType: "Ara" }
 ];
 const money = (n) => n.toLocaleString("tr-TR");
+const dateKey = (value) => { const d = value instanceof Date ? value : new Date(value); if (Number.isNaN(d.getTime())) return ""; return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-"); };
+const reminderTone = (value) => { const key = dateKey(value); const today = dateKey(new Date()); return key && key < today ? "overdue" : key === today ? "today" : ""; };
 function extractEmailAddress(value) {
   if (Array.isArray(value)) return value.map(item => item?.address || "").find(Boolean)?.trim().toLowerCase() || "";
   if (value && typeof value === "object") {
@@ -152,11 +154,12 @@ function App() {
   };
   const loadNotifications=async()=>{try{const r=await fetch("/api/notifications",{cache:"no-store"});const d=await r.json().catch(()=>({}));if(r.ok)setNotifications(d.notifications||[]);}catch{}};
   const markNotificationRead=async item=>{await fetch("/api/notifications/"+encodeURIComponent(item.id)+"/read",{method:"POST"});setNotifications(xs=>xs.map(n=>n.id===item.id?{...n,read:true}:n));const email=extractEmailAddress(String(item.title||"")+" "+String(item.body||""));const rec=records.find(r=>String(r.id)===String(item.contactId))||records.find(r=>String(r.email||"").trim().toLowerCase()===email);if(rec)openContactCard(rec);else setNotificationOpen(false);};
-  const completeNotification=async item=>{await fetch("/api/notifications/"+encodeURIComponent(item.id)+"/complete",{method:"POST"});setNotifications(xs=>xs.map(n=>n.id===item.id?{...n,completed:true,read:true}:n));};
+  const completeNotification=async item=>{const response=await fetch("/api/notifications/"+encodeURIComponent(item.id)+"/complete",{method:"POST"});if(!response.ok){notify("Hatırlatma tamamlandı olarak işaretlenemedi.");return;}setNotifications(xs=>xs.map(n=>n.id===item.id?{...n,completed:true,read:true}:n));};
+  const completeContactReminder=async record=>{const next=records.map(r=>String(r.id)===String(record.id)?{...r,reminderCompleted:true,reminderCompletedAt:new Date().toISOString()}:r);const saved=await save(next);if(saved)notify("Hatırlatma tamamlandı.");};
   const unreadNotificationCount=notifications.filter(n=>!n.read&&!n.completed).length;
   const todayNotifications=notifications.filter(n=>!n.completed);
-  const todayDateKey = new Date().toLocaleDateString("en-CA");
-  const todayContactReminders = records.filter(r => r.reminder && String(r.reminder).slice(0,10) === todayDateKey).sort((a,b) => String(a.reminder).localeCompare(String(b.reminder)));
+  const todayDateKey = dateKey(new Date());
+  const todayContactReminders = records.filter(r => r.reminder && !r.reminderCompleted && dateKey(r.reminder) === todayDateKey).sort((a,b) => String(a.reminder).localeCompare(String(b.reminder)));
   const loadInbox = async (force = false) => {
     if (!force && mailInboxLoaded.current) return;
     if (mailInboxRequest.current) return mailInboxRequest.current;
