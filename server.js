@@ -96,6 +96,8 @@ async function initializeDatabase() {
       notes TEXT NOT NULL DEFAULT '',
       reminder TEXT NOT NULL DEFAULT '',
       reminder_type TEXT NOT NULL DEFAULT 'Ara',
+      reminder_completed BOOLEAN NOT NULL DEFAULT FALSE,
+      reminder_completed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
@@ -105,13 +107,15 @@ async function initializeDatabase() {
   await pool.query("CREATE INDEX IF NOT EXISTS crm_email_activities_type_idx ON crm_email_activities (type)");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_uploaded_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, person_count INTEGER NOT NULL DEFAULT 0, list_type TEXT NOT NULL DEFAULT 'Firma listesi', uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS is_in_sales_process BOOLEAN NOT NULL DEFAULT FALSE");
+  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed BOOLEAN NOT NULL DEFAULT FALSE");
+  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed_at TIMESTAMPTZ");
   await pool.query("UPDATE crm_contacts SET status = '' WHERE status = 'Teklif iletilecek'");
   await pool.query("UPDATE crm_contacts SET is_in_sales_process = TRUE WHERE COALESCE(status,'') <> '' AND is_in_sales_process = FALSE");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_idx ON crm_contacts (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
 }
 
-const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type"];
+const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type","reminder_completed","reminder_completed_at"];
 function mapRow(row) {
   return {
     id: row.id, email: row.email, company: row.company, phone: row.phone,
@@ -119,7 +123,8 @@ function mapRow(row) {
     website: row.website, partner: row.partner, status: row.status,
     isInSalesProcess: !!row.is_in_sales_process,
     reason: row.reason, notes: row.notes, reminder: row.reminder,
-    reminderType: row.reminder_type
+    reminderType: row.reminder_type, reminderCompleted: !!row.reminder_completed,
+    reminderCompletedAt: row.reminder_completed_at
   };
 }
 
@@ -348,7 +353,7 @@ app.put("/api/contacts", requireAuth, async (req, res) => {
           r.company || "", r.phone || "", r.revenue || "", r.provider || "",
           r.commission || "", r.website || "", r.partner || "",
           r.status || "", !!r.isInSalesProcess, r.reason || "", r.notes || "",
-          r.reminder || "", r.reminderType || "Ara"
+          r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null
         ];
         const offset = rowIndex * columns.length;
         values.push(...vals);
