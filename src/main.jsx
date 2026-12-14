@@ -504,9 +504,13 @@ function App() {
       const data = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(data.error || "Gönderilenler havuzu güncellenemedi.");
       await registerUploadedList(file, emails.size, "Mail gönderildi listesi");
-      const matched = records.filter(r => emails.has(String(r.email || "").trim().toLowerCase())).length;
+      const refreshed = await fetch("/api/contacts", { cache:"no-store" });
+      if (!refreshed.ok) throw new Error("Gönderim işaretlendi ancak CRM kayıtları yenilenemedi. Sayfayı yenileyin.");
+      const updatedRecords = await refreshed.json();
+      setRecords(updatedRecords);
+      try { localStorage.setItem("sales-crm-records", JSON.stringify(updatedRecords)); } catch {}
       setContactView("pool"); setStatusFilter("Tümü"); setQuery("");
-      notify(emails.size + " e-posta gönderilmişler havuzuna eklendi. " + matched + " mevcut CRM kaydı eşleştirildi; satış statüleri değiştirilmedi.");
+      notify(emails.size + " e-posta işlendi. " + (data.updated || 0) + " mevcut firma güncellendi, " + (data.created || 0) + " yeni firma CRM'e eklendi. Tümünün statüsü: Mail gönderildi.");
     } catch (error) {
       notify(error?.message || "Gönderilen mail listesi okunamadı.");
     } finally {
