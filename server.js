@@ -309,19 +309,31 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    let matched=0, marked=0;
-    for(let i=0;i<emails.length;i+=1000) {
-      const batch=emails.slice(i,i+1000);
-      const result=await client.query(
+    let created=0, marked=0, matched=0;
+    for(let i=0;i<emails.length;i+=500) {
+      const batch=emails.slice(i,i+500);
+      const values=[];
+      const tuples=batch.map((email,index)=>{
+        const vals=[crypto.randomUUID(),email,"Mail gönderildi"];
+        values.push(...vals);
+        const offset=index*vals.length;
+        return `($${offset+1},$${offset+2},$${offset+3},FALSE,NOW())`;
+      });
+      const inserted=await client.query(
+        `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,updated_at) VALUES ${tuples.join(",")} ON CONFLICT (email) DO NOTHING RETURNING id`,
+        values
+      );
+      created += inserted.rowCount || 0;
+      const updated=await client.query(
         "UPDATE crm_contacts SET status='Mail gönderildi', updated_at=NOW() WHERE LOWER(email)=ANY($1::text[]) AND COALESCE(BTRIM(status),'')=''",
         [batch]
       );
-      marked += result.rowCount || 0;
+      marked += updated.rowCount || 0;
       const count=await client.query("SELECT COUNT(*)::int AS count FROM crm_contacts WHERE LOWER(email)=ANY($1::text[])",[batch]);
       matched += Number(count.rows[0]?.count || 0);
     }
     await client.query("COMMIT");
-    res.json({ok:true,imported:emails.length,matched,marked,notFound:Math.max(0,emails.length-matched)});
+    res.json({ok:true,imported:emails.length,matched,created,marked,notFound:Math.max(0,emails.length-matched)});
   } catch(error) { await client.query("ROLLBACK"); console.error("POST sent list match",error); res.status(500).json({error:"Gönderim listesi firma havuzuyla eşleştirilemedi."}); }
   finally { client.release(); }
 });
