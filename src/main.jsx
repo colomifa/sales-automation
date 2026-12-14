@@ -523,7 +523,7 @@ function App() {
       await registerUploadedList(file, emails.size, "Mail gönderildi listesi");
       setImportResult({ type:"Mail gönderildi listesi", file:file.name, loaded:data.matched||0, updated:data.marked||0, total:emails.size });
       setContactView("pool"); setStatusFilter("Tümü"); setQuery("");
-      notify(emails.size.toLocaleString("tr-TR")+" e-posta kontrol edildi. Firma havuzunda eşleşen: "+(data.matched||0).toLocaleString("tr-TR")+", boş statüsü 'Mail gönderildi' olarak işaretlenen: "+(data.marked||0).toLocaleString("tr-TR")+". Mevcut statüler korundu; havuza yeni firma eklenmedi.");
+      notify(emails.size.toLocaleString("tr-TR")+" e-posta işlendi. Eşleşen: "+(data.matched||0).toLocaleString("tr-TR")+", yeni oluşturulan: "+(data.created||0).toLocaleString("tr-TR")+", boş statüsü işaretlenen: "+(data.marked||0).toLocaleString("tr-TR")+". Dolu statüler korundu.");
     } catch (error) {
       notify(error?.message || "Gönderilen mail listesi okunamadı.");
     } finally {
