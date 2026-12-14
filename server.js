@@ -304,32 +304,39 @@ app.get("/api/sent-emails", requireAuth, async (_req,res) => { try { const {rows
 app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   const input=Array.isArray(req.body?.emails)?req.body.emails:[];
   if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta aktarılabilir."});
-  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))];
+  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)))];
   if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("LOCK TABLE crm_contacts IN SHARE ROW EXCLUSIVE MODE");
     let created=0, marked=0, matched=0;
     for(let i=0;i<emails.length;i+=500) {
       const batch=emails.slice(i,i+500);
-      const values=[];
-      const tuples=batch.map((email,index)=>{
-        const vals=[crypto.randomUUID(),email,"Mail gönderildi"];
-        values.push(...vals);
-        const offset=index*vals.length;
-        return `($${offset+1},$${offset+2},$${offset+3},FALSE,NOW())`;
-      });
-      const inserted=await client.query(
-        `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,updated_at) VALUES ${tuples.join(",")} ON CONFLICT (email) DO NOTHING RETURNING id`,
-        values
-      );
-      created += inserted.rowCount || 0;
       const updated=await client.query(
-        "UPDATE crm_contacts SET status='Mail gönderildi', updated_at=NOW() WHERE LOWER(email)=ANY($1::text[]) AND COALESCE(BTRIM(status),'')=''",
+        "UPDATE crm_contacts SET status='Mail gönderildi', updated_at=NOW() WHERE LOWER(BTRIM(email))=ANY($1::text[]) AND COALESCE(BTRIM(status),'')=''",
         [batch]
       );
       marked += updated.rowCount || 0;
-      const count=await client.query("SELECT COUNT(*)::int AS count FROM crm_contacts WHERE LOWER(email)=ANY($1::text[])",[batch]);
+      const values=[];
+      const tuples=batch.map((email,index)=>{
+        values.push(crypto.randomUUID(),email,"Mail gönderildi");
+        const offset=index*3;
+        return `($${offset+1},$${offset+2},$${offset+3},FALSE,NOW())`;
+      });
+      const inserted=await client.query(
+        `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,updated_at)
+         SELECT v.id,v.email,v.status,FALSE,NOW()
+         FROM (VALUES ${tuples.join(",")}) AS v(id,email,status)
+         WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=v.email)
+         ON CONFLICT (email) DO NOTHING RETURNING id`,
+        values
+      );
+      created += inserted.rowCount || 0;
+      const count=await client.query(
+        "SELECT COUNT(DISTINCT LOWER(BTRIM(email)))::int AS count FROM crm_contacts WHERE LOWER(BTRIM(email))=ANY($1::text[])",
+        [batch]
+      );
       matched += Number(count.rows[0]?.count || 0);
     }
     await client.query("COMMIT");
@@ -384,6 +391,23 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
     if (error.code === "23505") return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
     console.error("POST /api/contacts/create", error);
     res.status(500).json({ error: "Firma kaydedilemedi." });
+  }
+});
+
+app.patch("/api/contacts/:id/status", requireAuth, async (req,res) => {
+  const status=String(req.body?.status ?? "").trim();
+  const allowed=["","Toplu mail gönderildi","İletişime geçilecek","Mail gönderildi","Teklif iletildi","Listede var","Teklif reddedildi","Kabul etti","Aktif","Spam"];
+  if(!allowed.includes(status)) return res.status(400).json({error:"Geçersiz firma statüsü."});
+  try {
+    const {rows}=await pool.query(
+      "UPDATE crm_contacts SET status=$2, is_in_sales_process=CASE WHEN $2='' THEN FALSE ELSE TRUE END, reason=CASE WHEN $2='Teklif reddedildi' THEN reason ELSE '' END, updated_at=NOW() WHERE id=$1 RETURNING *",
+      [req.params.id,status]
+    );
+    if(!rows.length) return res.status(404).json({error:"Firma kaydı bulunamadı."});
+    res.json({ok:true,record:mapRow(rows[0])});
+  } catch(error) {
+    console.error("PATCH contact status",error);
+    res.status(500).json({error:"Firma statüsü güncellenemedi."});
   }
 });
 
