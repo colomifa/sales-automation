@@ -329,7 +329,7 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
          SELECT v.id,v.email,v.status,FALSE,NOW()
          FROM (VALUES ${tuples.join(",")}) AS v(id,email,status)
          WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=v.email)
-         ON CONFLICT (email) DO NOTHING RETURNING id`,
+         RETURNING id`,
         values
       );
       created += inserted.rowCount || 0;
