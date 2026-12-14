@@ -231,7 +231,7 @@ function App() {
     finally { setMailComposeBusy(false); }
   };
   const loadUploadedLists = async () => { setListsLoading(true); try { const response=await fetch("/api/uploaded-lists"); const data=await response.json(); if(!response.ok) throw new Error(data.error||"Listeler alınamadı."); setUploadedLists(data.lists||[]); } catch(error){ notify(error.message||"Yüklenen listeler alınamadı."); } finally { setListsLoading(false); } };
-  const registerUploadedList = async (file, count, type) => { const response=await fetch("/api/uploaded-lists",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:file.name,personCount:count,listType:type})}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Liste geçmişi kaydedilemedi."); setUploadedLists(items=>[data.list,...items]); };
+  const registerUploadedList = async (file, count, type) => { const response=await fetch("/api/uploaded-lists",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:file.name,personCount:count,listType:type}),signal:AbortSignal.timeout(30000)}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Liste geçmişi kaydedilemedi."); setUploadedLists(items=>[data.list,...items]); };
   const deleteUploadedList = async (id) => { if(!confirm("Bu yüklenen liste kaydı silinsin mi? Firma kayıtları etkilenmez.")) return; const response=await fetch("/api/uploaded-lists/"+encodeURIComponent(id),{method:"DELETE"}); const data=await response.json().catch(()=>({})); if(!response.ok) return notify(data.error||"Liste silinemedi."); setUploadedLists(items=>items.filter(item=>item.id!==id)); notify("Liste kaydı silindi. Firma kayıtları korunuyor."); };
   const closeMailTest = () => { setMailTestOpen(false); setMailTestPassword(""); setMailTestResult(null); setMailDiagResult(null); };
   const diagnoseMailServer = async () => {
@@ -382,8 +382,10 @@ function App() {
     }
   };
   const importFile = async (e) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
+    input.value = ""; // Allow the same file to be selected again, including on iOS Safari.
     setImporting(true);
     notify("Dosya okunuyor ve e-posta adresleri kontrol ediliyor…");
     try {
@@ -497,7 +499,7 @@ function App() {
       notify(imported.length.toLocaleString("tr-TR") + " yeni kayıt bulundu. CRM'e aktarılıyor…");
       const response = await fetch("/api/contacts/import", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ records: imported })
+        body: JSON.stringify({ records: imported }), signal: AbortSignal.timeout(120000)
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Firmalar CRM'e aktarılamadı.");
@@ -514,7 +516,6 @@ function App() {
       notify(error?.message || "Dosya okunamadı. Excel veya CSV dosyasını kontrol edin.");
     } finally {
       setImporting(false);
-      e.target.value = "";
     }
   };
   const clearSentMailStatuses = async () => {
@@ -538,8 +539,10 @@ function App() {
     }
   };
   const importSentMailList = async (e) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
+    input.value = ""; // Allow the same file to be selected again, including on iOS Safari.
     setImporting(true);
     try {
       if (file.size > 40 * 1024 * 1024) throw new Error("Dosya boyutu 40 MB sınırını aşıyor.");
@@ -551,7 +554,7 @@ function App() {
         for (const row of rows) for (const cell of row) (String(cell || "").match(pattern) || []).forEach(v => emails.add(v.toLowerCase()));
       }
       if (!emails.size) throw new Error("Dosyada e-posta adresi bulunamadı.");
-      const response = await fetch("/api/sent-emails/import", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({emails:[...emails],source:file.name}) });
+      const response = await fetch("/api/sent-emails/import", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({emails:[...emails],source:file.name}), signal:AbortSignal.timeout(120000) });
       const data = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(data.error || "Gönderim listesi işlenemedi.");
       const refreshed = await fetch("/api/contacts", { cache:"no-store" });
