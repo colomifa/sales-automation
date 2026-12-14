@@ -199,9 +199,7 @@ html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
   .detail-status,.detail-head,.inbox-detail-head{min-width:0}
 }
 
-/* Keep native file inputs visible: iOS Safari may block transparent/overlaid file controls. */
-.file-picker-control{display:flex;flex-direction:column;gap:6px;min-width:150px}
-.file-picker-control label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted,#64748b)}
-.file-picker-control input[type="file"]{display:block;width:100%;max-width:100%;min-height:42px;padding:7px 8px;border:1px solid var(--border,#dbe1e8);border-radius:9px;background:#fff;color:var(--text,#1f2937);font:inherit;font-size:13px;}
-.file-picker-control input[type="file"]::file-selector-button{margin-right:8px;padding:6px 9px;border:0;border-radius:6px;background:#eef2f7;color:#263449;font:inherit;font-weight:600;}
-.file-picker-control input[type="file"]:disabled{opacity:.55}
+/* Original upload-button styling */
+.upload-picker-label{position:relative;overflow:hidden;cursor:pointer}
+.upload-picker-label input[type="file"]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer;z-index:2}
+.upload-picker-label:has(input:disabled){opacity:.55;cursor:not-allowed}
