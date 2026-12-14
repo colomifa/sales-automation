@@ -304,7 +304,7 @@ app.get("/api/sent-emails", requireAuth, async (_req,res) => { try { const {rows
 app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   const input=Array.isArray(req.body?.emails)?req.body.emails:[];
   if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta aktarılabilir."});
-  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)))];
+  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))];
   if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
   const client=await pool.connect();
   try {
@@ -435,7 +435,7 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
     await client.query("BEGIN");
     const inserted = [];
     for (let i=0; i<records.length; i+=250) {
-      const batch = records.slice(i,i+250).filter(r => r.email && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(r.email).trim()));
+      const batch = records.slice(i,i+250).filter(r => r.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(r.email).trim()));
       if (!batch.length) continue;
       const values = [];
       const tuples = batch.map((r,rowIndex) => {
