@@ -106,6 +106,8 @@ async function initializeDatabase() {
   await pool.query("CREATE INDEX IF NOT EXISTS crm_email_activities_email_idx ON crm_email_activities (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_email_activities_type_idx ON crm_email_activities (type)");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_uploaded_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, person_count INTEGER NOT NULL DEFAULT 0, list_type TEXT NOT NULL DEFAULT 'Firma listesi', uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE TABLE IF NOT EXISTS crm_sent_emails (email TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT '', first_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_sent_emails_email_idx ON crm_sent_emails (LOWER(email))");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS is_in_sales_process BOOLEAN NOT NULL DEFAULT FALSE");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed BOOLEAN NOT NULL DEFAULT FALSE");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed_at TIMESTAMPTZ");
@@ -297,6 +299,28 @@ app.post("/api/mail/message/:uid/seen", requireAuth, async (req, res) => {
 
 app.get("/api/email-activities", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT a.*,c.company FROM crm_email_activities a LEFT JOIN crm_contacts c ON LOWER(c.email)=LOWER(a.email) ORDER BY a.occurred_at DESC LIMIT 2000"); res.json({activities:rows.map(r=>({id:r.id,contactId:r.contact_id,email:r.email,company:r.company,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}))}); } catch(error) { console.error("GET email activities",error); res.status(500).json({error:"E-posta hareketleri alınamadı."}); } });
 app.post("/api/email-activities", requireAuth, async (req,res) => { const email=String(req.body?.email||"").trim().toLowerCase(); const type=String(req.body?.type||""); const allowed=["sent","reminder_sent","reply_received","delivery_error"]; if(!email||!email.includes("@")||!allowed.includes(type)) return res.status(400).json({error:"Geçerli e-posta adresi ve kategori gerekli."}); const subject=String(req.body?.subject||"").slice(0,500); const details=String(req.body?.details||"").slice(0,3000); const sourceUid=String(req.body?.sourceUid||"").slice(0,255)||null; try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_email_activities(id,contact_id,email,type,subject,details,source_uid) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (source_uid) DO NOTHING RETURNING id,contact_id,email,type,subject,details,occurred_at,source_uid",[id,String(req.body?.contactId||"")||null,email,type,subject,details,sourceUid]); if(!rows.length) return res.json({ok:true,duplicate:true}); const r=rows[0]; res.json({ok:true,activity:{id:r.id,contactId:r.contact_id,email:r.email,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}}); } catch(error) { console.error("POST email activity",error); res.status(500).json({error:"E-posta hareketi kaydedilemedi."}); } });
+
+app.get("/api/sent-emails", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT email FROM crm_sent_emails ORDER BY email"); res.json({emails:rows.map(r=>r.email)}); } catch(error) { console.error("GET sent emails",error); res.status(500).json({error:"Gönderilmiş e-posta havuzu alınamadı."}); } });
+app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
+  const input=Array.isArray(req.body?.emails)?req.body.emails:[];
+  if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta aktarılabilir."});
+  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)))];
+  if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
+  const source=String(req.body?.source||"Yüklenen gönderim listesi").slice(0,255);
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for(let i=0;i<emails.length;i+=1000) {
+      const batch=emails.slice(i,i+1000);
+      await client.query("INSERT INTO crm_sent_emails(email,source) SELECT unnest($1::text[]),$2 ON CONFLICT(email) DO UPDATE SET source=EXCLUDED.source,last_marked_at=NOW()",[batch,source]);
+      await client.query("INSERT INTO crm_email_activities(id,contact_id,email,type,subject,details) SELECT gen_random_uuid()::text,c.id,s.email,'sent','Toplu gönderim listesi içe aktarıldı',$2 FROM unnest($1::text[]) AS s(email) LEFT JOIN crm_contacts c ON LOWER(c.email)=s.email",[batch,source]);
+    }
+    await client.query("COMMIT");
+    const {rows}=await pool.query("SELECT COUNT(*)::int AS matched FROM crm_contacts c JOIN crm_sent_emails s ON LOWER(c.email)=s.email WHERE s.email=ANY($1::text[])",[emails]);
+    res.json({ok:true,imported:emails.length,matched:rows[0]?.matched||0});
+  } catch(error) { await client.query("ROLLBACK"); console.error("POST sent emails import",error); res.status(500).json({error:"Gönderilmiş e-postalar kaydedilemedi."}); }
+  finally { client.release(); }
+});
 
 app.get("/api/uploaded-lists", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT id,name,person_count,list_type,uploaded_at FROM crm_uploaded_lists ORDER BY uploaded_at DESC"); res.json({lists:rows.map(r=>({id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}))}); } catch(error) { console.error("GET uploaded lists",error); res.status(500).json({error:"Yüklenen listeler alınamadı."}); } });
 app.post("/api/uploaded-lists", requireAuth, async (req,res) => { const name=String(req.body?.name||"").trim().slice(0,255); const count=Number(req.body?.personCount); const type=String(req.body?.listType||"Firma listesi").slice(0,80); if(!name||!Number.isInteger(count)||count<0) return res.status(400).json({error:"Liste adı ve kişi sayısı gerekli."}); try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_uploaded_lists(id,name,person_count,list_type) VALUES($1,$2,$3,$4) RETURNING id,name,person_count,list_type,uploaded_at",[id,name,count,type]); const r=rows[0]; res.json({list:{id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}}); } catch(error) { console.error("POST uploaded lists",error); res.status(500).json({error:"Liste geçmişi kaydedilemedi."}); } });
