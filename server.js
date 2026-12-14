@@ -367,8 +367,7 @@ app.get("/api/contacts/diagnostics", requireAuth, async (_req, res) => {
     const { rows } = await pool.query(`
       SELECT
         COUNT(*)::int AS total,
-        COUNT(*) FILTER (WHERE COALESCE(is_in_sales_process,FALSE)=TRUE)::int AS in_sales_process,
-        COUNT(*) FILTER (WHERE COALESCE(is_in_sales_process,FALSE)=FALSE)::int AS firm_pool,
+        COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='')::int AS firm_pool,
         COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='')::int AS blank_status,
         COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='' AND ${validEmail})::int AS valid_unsent,
         COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='' AND COALESCE(is_in_sales_process,FALSE)=TRUE AND ${validEmail})::int AS unsent_inside_sales_process,
@@ -379,7 +378,6 @@ app.get("/api/contacts/diagnostics", requireAuth, async (_req, res) => {
     const r = rows[0] || {};
     res.json({
       total: Number(r.total || 0),
-      inSalesProcess: Number(r.in_sales_process || 0),
       firmPool: Number(r.firm_pool || 0),
       blankStatus: Number(r.blank_status || 0),
       validUnsent: Number(r.valid_unsent || 0),
