@@ -479,7 +479,7 @@ function App() {
               id: crypto.randomUUID(), email, company: value("company"), phone: value("phone"),
               revenue: value("revenue"), provider: value("provider"), commission: value("commission"),
               website: value("website"), partner: "N Kolay", status: "",
-              reason: "", notes: notes.join("\n"), reminder: "", reminderType: "Ara"
+              reason: "", notes: notes.join("\n"), reminder: "", reminderType: "Ara", sourceList: file.name
             });
           }
         }
@@ -585,10 +585,15 @@ function App() {
         notify("Güncel firma havuzu: "+freshRecords.length.toLocaleString("tr-TR")+", geçerli e-posta: "+validRecords.length.toLocaleString("tr-TR")+". Boş statülü firma bulunamadı.");
         return;
       }
-      const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"];
-      const csv=[cols.join(";"),...unsent.map(r=>cols.map(key=>'"'+String(r[key]||"").replaceAll('"','""')+'"').join(";"))].join("\\n");
-      const url=URL.createObjectURL(new Blob(["\\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
-      const a=document.createElement("a"); a.href=url; a.download="mail-gonderilmeyen-firmalar.csv"; a.click(); URL.revokeObjectURL(url);
+      const cols=[
+        ["Firma adı","company"],["E-posta","email"],["Telefon","phone"],["Yıllık ciro","revenue"],
+        ["Ödeme kuruluşu","provider"],["Komisyon oranı","commission"],["Web sitesi","website"],
+        ["İş ortağı","partner"],["Eklendiği liste","sourceList"]
+      ];
+      const escapeCsv = value => '"'+String(value ?? "").replace(/"/g,'""').replace(/[\r\n]+/g," ")+'"';
+      const csv=[cols.map(([label])=>escapeCsv(label)).join(";"),...unsent.map(r=>cols.map(([,key])=>escapeCsv(r[key])).join(";"))].join("\r\n");
+      const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
+      const a=document.createElement("a"); a.href=url; a.download="mail-gonderilmeyen-firmalar.csv"; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
       notify("Güncel firma havuzundan "+unsent.length.toLocaleString("tr-TR")+" boş statülü firma indirildi.");
     } catch(error) { notify(error.message || "Liste dışa aktarılamadı."); }
   };
