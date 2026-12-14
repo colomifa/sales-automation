@@ -392,9 +392,9 @@ function App() {
       if (file.size > 40 * 1024 * 1024) throw new Error("Dosya boyutu 40 MB sınırını aşıyor.");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
       const normalize = value => String(value ?? "").trim().toLocaleLowerCase("tr-TR")
-        .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/ı/g, "i")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i")
         .replace(/[^a-z0-9]/g, "");
-      const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       const aliases = {
         email: ["email","eposta","epostasi","mail","emailadresi","epostaadresi","elektronikposta","iletisimmail","kurumsalmail"],
         company: ["firma","firmadi","sirket","sirketadi","company","companyname","kurum","kurumadi","ticariunvan","firmaunvani","kurumunvani","isletmeadi","marka","brand"],
@@ -458,7 +458,7 @@ function App() {
         for (const row of rows.slice(startRow)) {
           const rawEmail = String(row[emailI] ?? "").trim().toLocaleLowerCase("tr-TR");
           if (!rawEmail) continue;
-          const emailMatches = rawEmail.match(/[a-z0-9.!#$%&'*+/=?^_{}|~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi) || [];
+          const emailMatches = rawEmail.match(/[a-z0-9.!#$%&'*+/=?^_{}|~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi) || [];
           if (!emailMatches.length) { invalid++; continue; }
           for (const matchedEmail of emailMatches) {
             const email = matchedEmail.toLowerCase();
@@ -487,7 +487,7 @@ function App() {
               id: crypto.randomUUID(), email, company: value("company"), phone: value("phone"),
               revenue: value("revenue"), provider: value("provider"), commission: value("commission"),
               website: value("website"), partner: "N Kolay", status: "",
-              reason: "", notes: notes.join("\\n"), reminder: "", reminderType: "Ara", sourceList: file.name
+              reason: "", notes: notes.join("\n"), reminder: "", reminderType: "Ara", sourceList: file.name
             });
           }
         }
