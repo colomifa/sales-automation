@@ -310,7 +310,7 @@ app.post("/api/sent-emails/preview", requireAuth, async (req,res) => {
   const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))];
   if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
   try {
-    const {rows}=await pool.query("WITH input AS (SELECT UNNEST($1::text[]) AS email) SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE c.email IS NOT NULL)::int AS existing_in_crm, COUNT(*) FILTER (WHERE s.email IS NOT NULL)::int AS previously_sent FROM input i LEFT JOIN LATERAL (SELECT email FROM crm_contacts WHERE LOWER(BTRIM(email))=i.email LIMIT 1) c ON TRUE LEFT JOIN LATERAL (SELECT email FROM crm_sent_emails WHERE LOWER(BTRIM(email))=i.email LIMIT 1) s ON TRUE",[emails]);
+    const {rows}=await pool.query("WITH input AS (SELECT DISTINCT UNNEST($1::text[]) AS email) SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(c.email)=i.email))::int AS existing_in_crm, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_sent_emails s WHERE LOWER(s.email)=i.email))::int AS previously_sent FROM input i",[emails]);
     const r=rows[0];
     res.json({total:Number(r.total),existingInCrm:Number(r.existing_in_crm),previouslySent:Number(r.previously_sent),newToCrm:Math.max(0,Number(r.total)-Number(r.existing_in_crm))});
   } catch(error) { console.error("POST sent list preview",error); res.status(500).json({error:"Liste CRM ile karşılaştırılamadı."}); }
