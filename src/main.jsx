@@ -514,16 +514,16 @@ function App() {
       if (!emails.size) throw new Error("Dosyada e-posta adresi bulunamadı.");
       const response = await fetch("/api/sent-emails/import", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({emails:[...emails],source:file.name}) });
       const data = await response.json().catch(()=>({}));
-      if (!response.ok) throw new Error(data.error || "Gönderilenler havuzu güncellenemedi.");
-      await registerUploadedList(file, emails.size, "Mail gönderildi listesi");
-      setImportResult({ type: "Mail gönderildi listesi", file: file.name, loaded: data.created || 0, updated: data.updated || 0, total: emails.size });
+      if (!response.ok) throw new Error(data.error || "Gönderim listesi işlenemedi.");
       const refreshed = await fetch("/api/contacts", { cache:"no-store" });
-      if (!refreshed.ok) throw new Error("Gönderim işaretlendi ancak CRM kayıtları yenilenemedi. Sayfayı yenileyin.");
+      if (!refreshed.ok) throw new Error("Firma havuzu yenilenemedi.");
       const updatedRecords = await refreshed.json();
       setRecords(updatedRecords);
       try { localStorage.setItem("sales-crm-records", JSON.stringify(updatedRecords)); } catch {}
+      await registerUploadedList(file, emails.size, "Mail gönderildi listesi");
+      setImportResult({ type:"Mail gönderildi listesi", file:file.name, loaded:data.matched||0, updated:data.marked||0, total:emails.size });
       setContactView("pool"); setStatusFilter("Tümü"); setQuery("");
-      notify(emails.size + " e-posta işlendi. " + (data.updated || 0) + " mevcut firma güncellendi, " + (data.created || 0) + " yeni firma CRM'e eklendi. Tümünün statüsü: Mail gönderildi.");
+      notify(emails.size.toLocaleString("tr-TR")+" e-posta kontrol edildi. Firma havuzunda eşleşen: "+(data.matched||0).toLocaleString("tr-TR")+", boş statüsü 'Mail gönderildi' olarak işaretlenen: "+(data.marked||0).toLocaleString("tr-TR")+". Mevcut statüler korundu; havuza yeni firma eklenmedi.");
     } catch (error) {
       notify(error?.message || "Gönderilen mail listesi okunamadı.");
     } finally {
@@ -534,38 +534,26 @@ function App() {
   const exportCsv = () => { const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"]; const csv=[cols.join(";"),...records.map(r=>cols.map(c=>'"'+String(r[c]||"").replaceAll('"','""')+'"').join(";"))].join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"})); a.download="crm-firmalar.csv"; a.click(); URL.revokeObjectURL(a.href); };
   const exportUnsentEmails = async () => {
     try {
-      const [contactsResponse, sentResponse] = await Promise.all([
-        fetch("/api/contacts", { cache:"no-store" }),
-        fetch("/api/sent-emails", { cache:"no-store" })
-      ]);
-      const [freshRecords, sentData] = await Promise.all([
-        contactsResponse.json().catch(() => []),
-        sentResponse.json().catch(() => ({}))
-      ]);
-      if (!contactsResponse.ok) throw new Error(freshRecords.error || "Firma havuzu güncellenemedi.");
-      if (!sentResponse.ok) throw new Error(sentData.error || "Gönderilen e-posta listesi alınamadı.");
+      const response = await fetch("/api/contacts", { cache:"no-store" });
+      const freshRecords = await response.json().catch(() => []);
+      if (!response.ok) throw new Error(freshRecords.error || "Firma havuzu güncellenemedi.");
       setRecords(freshRecords);
       try { localStorage.setItem("sales-crm-records", JSON.stringify(freshRecords)); } catch {}
-      const sent = new Set((sentData.emails || []).map(value => String(value).trim().toLowerCase()));
       const validRecords = freshRecords.filter(r => {
         const email = String(r.email || "").trim().toLowerCase();
         const parts = email.split("@");
         return parts.length === 2 && parts[0].length > 0 && parts[1].includes(".") && !email.includes(" ");
       });
-      const unsent = validRecords.filter(r => {
-        const email = String(r.email || "").trim().toLowerCase();
-        return !sent.has(email) && !["Mail gönderildi","Toplu mail gönderildi"].includes(String(r.status || "").trim());
-      });
+      const unsent = validRecords.filter(r => !String(r.status || "").trim());
       if (!unsent.length) {
-        const excluded = validRecords.length - unsent.length;
-        notify("Güncel havuz: " + freshRecords.length.toLocaleString("tr-TR") + " firma; geçerli e-posta: " + validRecords.length.toLocaleString("tr-TR") + "; gönderilmiş/statülü: " + excluded.toLocaleString("tr-TR") + ". İndirilecek kayıt bulunamadı.");
+        notify("Güncel firma havuzu: "+freshRecords.length.toLocaleString("tr-TR")+", geçerli e-posta: "+validRecords.length.toLocaleString("tr-TR")+". Boş statülü firma bulunamadı.");
         return;
       }
       const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"];
       const csv=[cols.join(";"),...unsent.map(r=>cols.map(key=>'"'+String(r[key]||"").replaceAll('"','""')+'"').join(";"))].join("\\n");
       const url=URL.createObjectURL(new Blob(["\\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
       const a=document.createElement("a"); a.href=url; a.download="mail-gonderilmeyen-firmalar.csv"; a.click(); URL.revokeObjectURL(url);
-      notify("Güncel havuzdan " + unsent.length.toLocaleString("tr-TR") + " gönderilmeyen firma indirildi.");
+      notify("Güncel firma havuzundan "+unsent.length.toLocaleString("tr-TR")+" boş statülü firma indirildi.");
     } catch(error) { notify(error.message || "Liste dışa aktarılamadı."); }
   };
   const remove = async () => { if(!current || !confirm(current.email+" kaydı silinsin mi?")) return; const next=records.filter(r=>r.id!==current.id); const saved=await save(next); if(!saved) return; setSelected(next[0]?.id ?? null); setDetailOpen(false); notify("Kayıt silindi."); };
