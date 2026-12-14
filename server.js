@@ -307,7 +307,7 @@ app.get("/api/sent-emails", requireAuth, async (_req,res) => { try { const {rows
 app.post("/api/sent-emails/preview", requireAuth, async (req,res) => {
   const input=Array.isArray(req.body?.emails)?req.body.emails:[];
   if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta kontrol edilebilir."});
-  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)))];
+  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))];
   if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
   try {
     const {rows}=await pool.query("WITH input AS (SELECT UNNEST($1::text[]) AS email) SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE c.email IS NOT NULL)::int AS existing_in_crm, COUNT(*) FILTER (WHERE s.email IS NOT NULL)::int AS previously_sent FROM input i LEFT JOIN LATERAL (SELECT email FROM crm_contacts WHERE LOWER(BTRIM(email))=i.email LIMIT 1) c ON TRUE LEFT JOIN LATERAL (SELECT email FROM crm_sent_emails WHERE LOWER(BTRIM(email))=i.email LIMIT 1) s ON TRUE",[emails]);
