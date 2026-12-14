@@ -324,12 +324,12 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   try {
     await client.query("BEGIN");
     await client.query("LOCK TABLE crm_contacts IN SHARE ROW EXCLUSIVE MODE");
+    let created=0, marked=0, matched=0;
+    const source=String(req.body?.source || "").trim().slice(0,255);
     for(let i=0;i<emails.length;i+=500) {
       const batch=emails.slice(i,i+500);
       await client.query("INSERT INTO crm_sent_emails(email,source,first_marked_at,last_marked_at) SELECT x.email,$2,NOW(),NOW() FROM UNNEST($1::text[]) AS x(email) ON CONFLICT(email) DO UPDATE SET source=EXCLUDED.source,last_marked_at=NOW()",[batch,source]);
     }
-    let created=0, marked=0, matched=0;
-    const source=String(req.body?.source || "").trim().slice(0,255);
     for(let i=0;i<emails.length;i+=500) {
       const batch=emails.slice(i,i+500);
       const updated=await client.query(
