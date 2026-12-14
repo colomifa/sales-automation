@@ -30,8 +30,8 @@
 .inbox-message-copy b{font-size:11px;color:#465165;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .inbox-message-copy strong{font-size:11px;color:#273449;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .inbox-message-copy small{font-size:10px;color:#929baa}
-.inbox-detail-panel{padding:22px;min-height:520px}
-.inbox-detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid #edf0f4;padding-bottom:16px}
+.inbox-detail-panel{padding:22px;min-height:520px;max-height:calc(100dvh - 180px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.inbox-detail-head{position:sticky;top:-22px;z-index:6;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid #edf0f4;padding:10px 0 16px;margin-top:-10px;background:#fff}
 .inbox-detail-head h2{font:750 18px Manrope;margin:7px 0 0;color:#354052;overflow-wrap:anywhere}
 .inbox-meta{display:grid;gap:10px;padding:16px 0;border-bottom:1px solid #edf0f4}
 .inbox-meta>div{display:grid;grid-template-columns:65px minmax(0,1fr);gap:10px;font-size:11px}
@@ -39,7 +39,7 @@
 .inbox-meta span{color:#4b5668;overflow-wrap:anywhere}
 .inbox-body{padding:20px 0;color:#465165;font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
 .inbox-error{display:flex;flex-direction:column;gap:12px;margin:16px;padding:14px;background:#fff4f2;color:#a52d27;border-radius:8px;font-size:12px}
-@media(max-width:780px){.inbox-workspace{grid-template-columns:1fr}.inbox-list-panel{max-height:390px}.inbox-detail-panel{min-height:300px}.inbox-message-list{max-height:300px}}
+@media(max-width:780px){.inbox-workspace{grid-template-columns:1fr}.inbox-list-panel{max-height:390px}.inbox-detail-panel{min-height:300px;max-height:calc(100dvh - 170px);padding:16px}.inbox-detail-head{top:-16px;padding-top:10px}.inbox-message-list{max-height:300px}}
 
 .mail-record-status{font-size:9px!important;font-weight:700;width:max-content;padding:3px 6px;border-radius:5px}
 .mail-record-status.exists,.mail-record-pill.exists{color:#16845b;background:#eaf7f0}
