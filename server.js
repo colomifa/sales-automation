@@ -113,13 +113,14 @@ async function initializeDatabase() {
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed BOOLEAN NOT NULL DEFAULT FALSE");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed_at TIMESTAMPTZ");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS source_list TEXT NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS mail_sent_at TIMESTAMPTZ");
   await pool.query("UPDATE crm_contacts SET status = '' WHERE status = 'Teklif iletilecek'");
   await pool.query("UPDATE crm_contacts SET is_in_sales_process = TRUE WHERE COALESCE(status,'') <> '' AND is_in_sales_process = FALSE");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_idx ON crm_contacts (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
 }
 
-const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type","reminder_completed","reminder_completed_at","source_list"];
+const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type","reminder_completed","reminder_completed_at","source_list","mail_sent_at"];
 function mapRow(row) {
   return {
     id: row.id, email: row.email, company: row.company, phone: row.phone,
@@ -128,7 +129,7 @@ function mapRow(row) {
     isInSalesProcess: !!row.is_in_sales_process,
     reason: row.reason, notes: row.notes, reminder: row.reminder,
     reminderType: row.reminder_type, reminderCompleted: !!row.reminder_completed,
-    reminderCompletedAt: row.reminder_completed_at, sourceList: row.source_list || ""
+    reminderCompletedAt: row.reminder_completed_at, sourceList: row.source_list || "", mailSentAt: row.mail_sent_at
   };
 }
 
@@ -317,14 +318,14 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
     for(let i=0;i<emails.length;i+=500) {
       const batch=emails.slice(i,i+500);
       const updated=await client.query(
-        "UPDATE crm_contacts SET status='Mail gönderildi', updated_at=NOW() WHERE LOWER(BTRIM(email))=ANY($1::text[]) AND COALESCE(BTRIM(status),'')=''",
+        "UPDATE crm_contacts SET status=CASE WHEN COALESCE(BTRIM(status),'')='' THEN 'Mail gönderildi' ELSE status END, mail_sent_at=NOW(), updated_at=NOW() WHERE LOWER(BTRIM(email))=ANY($1::text[])",
         [batch]
       );
       marked += updated.rowCount || 0;
       const rows=batch.map(email=>({id:crypto.randomUUID(),email,source_list:source}));
       const inserted=await client.query(
-        `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,source_list)
-         SELECT x.id,x.email,'Mail gönderildi',FALSE,x.source_list
+        `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,source_list,mail_sent_at)
+         SELECT x.id,x.email,'Mail gönderildi',FALSE,x.source_list,NOW()
          FROM jsonb_to_recordset($1::jsonb) AS x(id text,email text,source_list text)
          WHERE NOT EXISTS (
            SELECT 1 FROM crm_contacts c
@@ -410,7 +411,7 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
   const vals = [
     id, email, r.company || "", r.phone || "", r.revenue || "", r.provider || "",
     r.commission || "", r.website || "", r.partner || "", r.status || "", !!r.isInSalesProcess,
-    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || ""
+    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null
   ];
   try {
     const { rows } = await pool.query(
@@ -475,7 +476,7 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
           r.company || "", r.phone || "", r.revenue || "", r.provider || "",
           r.commission || "", r.website || "", r.partner || "", r.status || "",
           !!r.isInSalesProcess, r.reason || "", r.notes || "", r.reminder || "",
-          r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || ""
+          r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null
         ];
         const offset = rowIndex * columns.length;
         values.push(...vals);
