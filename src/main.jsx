@@ -396,7 +396,11 @@ function App() {
         rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false })
       })).filter(s => s.rows.length);
       if (!allSheets.length) throw new Error("Dosyada okunabilir veri bulunamadı.");
-      const seen = new Set(records.map(r => String(r.email || "").trim().toLocaleLowerCase("tr-TR")));
+      const sentResponse = await fetch("/api/sent-emails");
+      if (!sentResponse.ok) throw new Error("Gönderilmiş e-posta havuzu alınamadı; liste güvenli şekilde karşılaştırılamadı.");
+      const sentData = await sentResponse.json();
+      const sentSet = new Set((sentData.emails || []).map(v => String(v).trim().toLowerCase()));
+      const seen = new Set([...records.map(r => String(r.email || "").trim().toLowerCase()), ...sentSet]);
       const imported = [];
       let invalid = 0, duplicates = 0, skipped = 0, detectedSheets = 0;
 
@@ -474,7 +478,7 @@ function App() {
       if (!saved) return;
       setSelected(imported[0].id);
       await registerUploadedList(file, imported.length, "Firma listesi");
-      notify(imported.length + " e-posta aktarıldı. Yinelenen: " + duplicates + ", geçersiz: " + invalid + (skipped ? ". E-posta sütunu bulunamayan sayfa: " + skipped : "") + ".");
+      notify(imported.length + " e-posta aktarıldı. Önceden gönderilmiş veya CRM'de bulunan: " + duplicates + ", geçersiz: " + invalid + (skipped ? ". E-posta sütunu bulunamayan sayfa: " + skipped : "") + ".");
     } catch (error) {
       notify(error?.message || "Dosya okunamadı. Excel veya CSV dosyasını kontrol edin.");
     } finally {
@@ -490,22 +494,19 @@ function App() {
       if (file.size > 40 * 1024 * 1024) throw new Error("Dosya boyutu 40 MB sınırını aşıyor.");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
       const emails = new Set();
-      const pattern = /[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?)+/gi;
+      const pattern = /[A-Z0-9.!#$%&'*+/=?^`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?)+/gi;
       for (const name of workbook.SheetNames) {
         const rows = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: "" });
-        for (const row of rows) for (const cell of row) {
-          const matches = String(cell || "").match(pattern) || [];
-          matches.forEach(v => emails.add(v.toLowerCase()));
-        }
+        for (const row of rows) for (const cell of row) (String(cell || "").match(pattern) || []).forEach(v => emails.add(v.toLowerCase()));
       }
       if (!emails.size) throw new Error("Dosyada e-posta adresi bulunamadı.");
-      const matched = records.filter(r => emails.has(String(r.email || "").trim().toLowerCase()));
-      if (!matched.length) return notify("Dosyadaki e-posta adresleri CRM kayıtlarıyla eşleşmedi.");
-      const updated = records.map(r => emails.has(String(r.email || "").trim().toLowerCase()) ? { ...r, isInSalesProcess:false, status: "Toplu mail gönderildi" } : r);
-      const saved = await save(updated);
-      if (!saved) return;
+      const response = await fetch("/api/sent-emails/import", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({emails:[...emails],source:file.name}) });
+      const data = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(data.error || "Gönderilenler havuzu güncellenemedi.");
       await registerUploadedList(file, emails.size, "Mail gönderildi listesi");
-      setContactView("pool"); setStatusFilter("Tümü"); setQuery(""); notify(matched.length + " eşleşen firma havuzda bırakıldı ve Toplu mail gönderildi olarak işaretlendi. Dosyada " + emails.size + " farklı e-posta vardı.");
+      const matched = records.filter(r => emails.has(String(r.email || "").trim().toLowerCase())).length;
+      setContactView("pool"); setStatusFilter("Tümü"); setQuery("");
+      notify(emails.size + " e-posta gönderilmişler havuzuna eklendi. " + matched + " mevcut CRM kaydı eşleştirildi; satış statüleri değiştirilmedi.");
     } catch (error) {
       notify(error?.message || "Gönderilen mail listesi okunamadı.");
     } finally {
