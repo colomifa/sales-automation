@@ -384,6 +384,45 @@ app.patch("/api/contacts/:id/reminder-completion", requireAuth, async (req, res)
   }
 });
 
+app.post("/api/contacts/import", requireAuth, async (req,res) => {
+  if (!Array.isArray(req.body?.records)) return res.status(400).json({error:"records dizisi gerekli."});
+  const records = req.body.records;
+  if (records.length > 100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 kayıt aktarılabilir."});
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const inserted = [];
+    for (let i=0; i<records.length; i+=250) {
+      const batch = records.slice(i,i+250).filter(r => r.email && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(r.email).trim()));
+      if (!batch.length) continue;
+      const values = [];
+      const tuples = batch.map((r,rowIndex) => {
+        const vals = [
+          String(r.id ?? crypto.randomUUID()), String(r.email).trim().toLowerCase(),
+          r.company || "", r.phone || "", r.revenue || "", r.provider || "",
+          r.commission || "", r.website || "", r.partner || "", r.status || "",
+          !!r.isInSalesProcess, r.reason || "", r.notes || "", r.reminder || "",
+          r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null
+        ];
+        const offset = rowIndex * columns.length;
+        values.push(...vals);
+        return `(${vals.map((_,n)=>"$"+(offset+n+1)).join(",")},NOW())`;
+      });
+      const result = await client.query(
+        `INSERT INTO crm_contacts (${columns.join(",")},updated_at) VALUES ${tuples.join(",")} ON CONFLICT (email) DO NOTHING RETURNING *`,
+        values
+      );
+      inserted.push(...result.rows);
+    }
+    await client.query("COMMIT");
+    res.json({ok:true,created:inserted.length,records:inserted.map(mapRow)});
+  } catch(error) {
+    await client.query("ROLLBACK");
+    console.error("POST /api/contacts/import",error);
+    res.status(500).json({error:"Firma listesi içe aktarılamadı."});
+  } finally { client.release(); }
+});
+
 app.put("/api/contacts", requireAuth, async (req, res) => {
   if (!Array.isArray(req.body?.records)) return res.status(400).json({ error: "records dizisi gerekli." });
   const records = req.body.records;
