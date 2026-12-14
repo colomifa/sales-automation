@@ -46,6 +46,11 @@
 .mail-record-check>div{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .mail-record-pill{display:inline-flex;align-items:center;padding:5px 8px;border-radius:5px;font-size:10px;font-weight:700}
 .mail-record-company{font-size:11px;color:#596579}
+.mail-customer-card{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;padding:10px 12px;margin-top:8px;border:1px solid #e5eaf2;border-radius:10px;background:#f8faff;color:#526078;font-size:12px}
+.mail-customer-card>b{font-size:14px;color:#273449}
+.mail-customer-card>span{overflow-wrap:anywhere}
+.mail-customer-card .btn{margin-top:5px}
+
 
 /* Separate the company pool from records actively handled by sales. */
 .contact-view-switch{display:flex;gap:8px;margin:0 0 16px;padding:5px;background:#f3f5f9;border:1px solid #e8edf4;border-radius:10px}
