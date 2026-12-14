@@ -306,13 +306,14 @@ app.get("/api/sent-emails", requireAuth, async (_req,res) => { try { const {rows
 app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   const input=Array.isArray(req.body?.emails)?req.body.emails:[];
   if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta aktarılabilir."});
-  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))];
+  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)))];
   if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
     await client.query("LOCK TABLE crm_contacts IN SHARE ROW EXCLUSIVE MODE");
     let created=0, marked=0, matched=0;
+    const source=String(req.body?.source || "").trim().slice(0,255);
     for(let i=0;i<emails.length;i+=500) {
       const batch=emails.slice(i,i+500);
       const updated=await client.query(
@@ -320,19 +321,16 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
         [batch]
       );
       marked += updated.rowCount || 0;
-      const values=[];
-      const tuples=batch.map((email,index)=>{
-        values.push(crypto.randomUUID(),email,"Mail gönderildi",String(req.body?.source || "").trim().slice(0,255));
-        const offset=index*4;
-        return `(${offset+1},${offset+2},${offset+3},${offset+4})`;
-      });
+      const rows=batch.map(email=>({id:crypto.randomUUID(),email,source_list:source}));
       const inserted=await client.query(
-        `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,updated_at,source_list)
-         SELECT v.id,v.email,v.status,FALSE,NOW(),v.source_list
-         FROM (VALUES ${tuples.join(",")}) AS v(id,email,status,source_list)
-         WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=LOWER(BTRIM(v.email::text)))
-         RETURNING id`,
-        values
+        `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,source_list)
+         SELECT x.id,x.email,'Mail gönderildi',FALSE,x.source_list
+         FROM jsonb_to_recordset($1::jsonb) AS x(id text,email text,source_list text)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM crm_contacts c
+           WHERE LOWER(BTRIM(c.email))=LOWER(BTRIM(x.email))
+         )`,
+        [JSON.stringify(rows)]
       );
       created += inserted.rowCount || 0;
       const count=await client.query(
@@ -346,7 +344,6 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   } catch(error) { await client.query("ROLLBACK"); console.error("POST sent list match",error); res.status(500).json({error:"Gönderim listesi firma havuzuyla eşleştirilemedi."}); }
   finally { client.release(); }
 });
-
 app.get("/api/uploaded-lists", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT id,name,person_count,list_type,uploaded_at FROM crm_uploaded_lists ORDER BY uploaded_at DESC"); res.json({lists:rows.map(r=>({id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}))}); } catch(error) { console.error("GET uploaded lists",error); res.status(500).json({error:"Yüklenen listeler alınamadı."}); } });
 app.post("/api/uploaded-lists", requireAuth, async (req,res) => { const name=String(req.body?.name||"").trim().slice(0,255); const count=Number(req.body?.personCount); const type=String(req.body?.listType||"Firma listesi").slice(0,80); if(!name||!Number.isInteger(count)||count<0) return res.status(400).json({error:"Liste adı ve kişi sayısı gerekli."}); try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_uploaded_lists(id,name,person_count,list_type) VALUES($1,$2,$3,$4) RETURNING id,name,person_count,list_type,uploaded_at",[id,name,count,type]); const r=rows[0]; res.json({list:{id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}}); } catch(error) { console.error("POST uploaded lists",error); res.status(500).json({error:"Liste geçmişi kaydedilemedi."}); } });
 app.delete("/api/uploaded-lists/:id", requireAuth, async (req,res) => { try { const result=await pool.query("DELETE FROM crm_uploaded_lists WHERE id=$1",[String(req.params.id)]); if(!result.rowCount) return res.status(404).json({error:"Liste bulunamadı."}); res.json({ok:true}); } catch(error) { console.error("DELETE uploaded list",error); res.status(500).json({error:"Liste silinemedi."}); } });
