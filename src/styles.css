@@ -198,3 +198,8 @@ html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
   .detail-head h2,.inbox-detail-head h2{overflow-wrap:anywhere;word-break:break-word}
   .detail-status,.detail-head,.inbox-detail-head{min-width:0}
 }
+
+/* Native mobile file-picker activation while preserving the existing button appearance. */
+.upload-picker-label{position:relative;overflow:hidden;cursor:pointer}
+.upload-picker-label input[type="file"]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer;z-index:2}
+.upload-picker-label:has(input:disabled){opacity:.55;cursor:not-allowed}
