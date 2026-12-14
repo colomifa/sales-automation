@@ -42,6 +42,7 @@ function App() {
   const [activeTab, setActiveTab] = useState(() => { const saved = readSavedUi().activeTab; return !saved || saved === "contacts" ? "overview" : saved; });
   const [uploadedLists, setUploadedLists] = useState([]);
   const [importResult, setImportResult] = useState(null);
+  const [importPreview, setImportPreview] = useState(null);
   const [poolDiagnostics, setPoolDiagnostics] = useState(null);
   const [poolDiagnosticsLoading, setPoolDiagnosticsLoading] = useState(false);
   const [listsLoading, setListsLoading] = useState(false);
@@ -387,14 +388,13 @@ function App() {
     if (!file) return;
     input.value = ""; // Allow the same file to be selected again, including on iOS Safari.
     setImporting(true);
-    notify("Dosya okunuyor ve e-posta adresleri kontrol ediliyor…");
     try {
       if (file.size > 40 * 1024 * 1024) throw new Error("Dosya boyutu 40 MB sınırını aşıyor.");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
       const normalize = value => String(value ?? "").trim().toLocaleLowerCase("tr-TR")
-        .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i")
+        .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/ı/g, "i")
         .replace(/[^a-z0-9]/g, "");
-      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
       const aliases = {
         email: ["email","eposta","epostasi","mail","emailadresi","epostaadresi","elektronikposta","iletisimmail","kurumsalmail"],
         company: ["firma","firmadi","sirket","sirketadi","company","companyname","kurum","kurumadi","ticariunvan","firmaunvani","kurumunvani","isletmeadi","marka","brand"],
@@ -421,9 +421,10 @@ function App() {
       if (!sentResponse.ok) throw new Error("Gönderilmiş e-posta havuzu alınamadı; liste güvenli şekilde karşılaştırılamadı.");
       const sentData = await sentResponse.json();
       const sentSet = new Set((sentData.emails || []).map(v => String(v).trim().toLowerCase()));
-      const seen = new Set([...records.map(r => String(r.email || "").trim().toLowerCase()), ...sentSet]);
+      const crmSet = new Set(records.map(r => String(r.email || "").trim().toLowerCase()).filter(Boolean));
+      const fileSeen = new Set();
       const imported = [];
-      let invalid = 0, duplicates = 0, skipped = 0, detectedSheets = 0;
+      let invalid = 0, existingInCrm = 0, existingInSentList = 0, repeatedInFile = 0, detectedSheets = 0;
 
       for (const { rows } of allSheets) {
         let headerRowIndex = 0;
@@ -446,7 +447,7 @@ function App() {
           }
           if (bestIndex >= 0 && bestCount > 0) { emailI = bestIndex; headerRowIndex = -1; headers = []; }
         }
-        if (emailI < 0) { skipped++; continue; }
+        if (emailI < 0) continue;
         detectedSheets++;
         const columns = {};
         for (const key of Object.keys(aliases)) columns[key] = headers.length ? findColumn(headers, aliases[key]) : -1;
@@ -457,13 +458,15 @@ function App() {
         for (const row of rows.slice(startRow)) {
           const rawEmail = String(row[emailI] ?? "").trim().toLocaleLowerCase("tr-TR");
           if (!rawEmail) continue;
-          const emailMatches = rawEmail.match(/[a-z0-9.!#$%&'*+/=?^_{}|~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi) || [];
+          const emailMatches = rawEmail.match(/[a-z0-9.!#$%&'*+/=?^_{}|~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/gi) || [];
           if (!emailMatches.length) { invalid++; continue; }
           for (const matchedEmail of emailMatches) {
             const email = matchedEmail.toLowerCase();
             if (!emailPattern.test(email)) { invalid++; continue; }
-            if (seen.has(email)) { duplicates++; continue; }
-            seen.add(email);
+            if (fileSeen.has(email)) { repeatedInFile++; continue; }
+            fileSeen.add(email);
+            if (crmSet.has(email)) { existingInCrm++; continue; }
+            if (sentSet.has(email)) { existingInSentList++; continue; }
             const value = key => columns[key] >= 0 ? String(row[columns[key]] ?? "").trim() : "";
             const notes = [];
             if (value("notes")) notes.push(value("notes"));
@@ -484,19 +487,40 @@ function App() {
               id: crypto.randomUUID(), email, company: value("company"), phone: value("phone"),
               revenue: value("revenue"), provider: value("provider"), commission: value("commission"),
               website: value("website"), partner: "N Kolay", status: "",
-              reason: "", notes: notes.join("\n"), reminder: "", reminderType: "Ara", sourceList: file.name
+              reason: "", notes: notes.join("\\n"), reminder: "", reminderType: "Ara", sourceList: file.name
             });
           }
         }
       }
       if (!detectedSheets) throw new Error("Dosyada e-posta adresi içeren bir sütun veya satır bulamadım.");
       if (imported.length > 100000) throw new Error("Tek seferde en fazla 100.000 e-posta aktarılabilir.");
-      if (!imported.length) {
-        setImportResult({ type: "Firma listesi", file: file.name, loaded: 0, existed: duplicates, invalid });
-        notify("Yeni firma eklenmedi. " + duplicates + " kayıt zaten vardı; " + invalid + " geçersiz adres atlandı.");
-        return;
-      }
-      notify(imported.length.toLocaleString("tr-TR") + " yeni kayıt bulundu. CRM'e aktarılıyor…");
+      setImportPreview({
+        file,
+        records: imported,
+        total: fileSeen.size,
+        existingInCrm,
+        existingInSentList,
+        repeatedInFile,
+        invalid
+      });
+      notify("Liste kontrol edildi. Yükleme öncesi özeti inceleyin.");
+    } catch (error) {
+      notify(error?.message || "Dosya okunamadı. Excel veya CSV dosyasını kontrol edin.");
+    } finally {
+      setImporting(false);
+    }
+  };
+  const confirmImport = async () => {
+    if (!importPreview || importing) return;
+    if (!importPreview.records.length) {
+      setImportPreview(null);
+      notify("Yeni firma bulunmadığı için CRM'e kayıt eklenmedi.");
+      return;
+    }
+    setImporting(true);
+    try {
+      const { file, records: imported } = importPreview;
+      notify(imported.length.toLocaleString("tr-TR") + " yeni kayıt CRM'e aktarılıyor…");
       const response = await fetch("/api/contacts/import", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ records: imported }), signal: AbortSignal.timeout(120000)
@@ -508,12 +532,13 @@ function App() {
       setRecords(updated);
       try { localStorage.setItem("sales-crm-records", JSON.stringify(updated)); } catch {}
       if (createdRecords.length) setSelected(createdRecords[0].id);
-      const alreadyExisted = duplicates + Math.max(0, imported.length - createdRecords.length);
+      const existed = importPreview.existingInCrm + importPreview.existingInSentList + importPreview.repeatedInFile + Math.max(0, imported.length - createdRecords.length);
       await registerUploadedList(file, createdRecords.length, "Firma listesi");
-      setImportResult({ type: "Firma listesi", file: file.name, loaded: createdRecords.length, existed: alreadyExisted, invalid });
-      notify(createdRecords.length.toLocaleString("tr-TR") + " firma yüklendi. " + alreadyExisted.toLocaleString("tr-TR") + " firma zaten vardı; " + invalid + " geçersiz adres atlandı.");
+      setImportResult({ type: "Firma listesi", file: file.name, loaded: createdRecords.length, existed, invalid: importPreview.invalid });
+      setImportPreview(null);
+      notify(createdRecords.length.toLocaleString("tr-TR") + " firma yüklendi. " + existed.toLocaleString("tr-TR") + " kayıt zaten vardı veya tekrarlıydı; " + importPreview.invalid + " geçersiz adres atlandı.");
     } catch (error) {
-      notify(error?.message || "Dosya okunamadı. Excel veya CSV dosyasını kontrol edin.");
+      notify(error?.message || "Firmalar CRM'e aktarılamadı.");
     } finally {
       setImporting(false);
     }
@@ -679,6 +704,7 @@ function App() {
     </main>
     {modal&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setModal(false)}><form className="modal" noValidate onSubmit={saveForm}><div className="modal-head"><div><span className="eyebrow">FİRMA KAYDI</span><h2>{editing?"Firma bilgilerini düzenle":"Yeni firma ekle"}</h2></div><button type="button" className="icon-btn" onClick={()=>setModal(false)}><X size={19}/></button></div><div className="modal-body">{saveFormError&&<div className="mail-test-result error" role="alert"><b>Kayıt hatası</b><div>{saveFormError}</div></div>}<div className="form-grid"><Field label="E-posta adresi *"><input type="email" required value={form.email||""} onChange={e=>{setField("email",e.target.value);if(saveFormError)setSaveFormError("");}} placeholder="ornek@firma.com"/></Field><Field label="Firma adı"><input value={form.company||""} onChange={e=>setField("company",e.target.value)} placeholder="Firma adı"/></Field><Field label="Telefon"><input value={form.phone||""} onChange={e=>setField("phone",e.target.value)} placeholder="+90 5xx xxx xx xx"/></Field><Field label="Yıllık ciro"><input value={form.revenue||""} onChange={e=>setField("revenue",e.target.value)} placeholder="₺ 0"/></Field><Field label="Mevcut ödeme kuruluşu"><input value={form.provider||""} onChange={e=>setField("provider",e.target.value)} placeholder="iyzico, PayTR..."/></Field><Field label="Komisyon oranı (%)"><input value={form.commission||""} onChange={e=>setField("commission",e.target.value)} placeholder="2,89"/></Field><Field label="Web sitesi"><input value={form.website||""} onChange={e=>setField("website",e.target.value)} placeholder="https://"/></Field><Field label="İş ortağı"><select value={form.partner||""} onChange={e=>setField("partner",e.target.value)}><option value="">İş ortağı seçin</option>{PARTNERS.map(p=><option key={p}>{p}</option>)}</select></Field><Field label="İlk satış statüsü"><select value={form.status||""} onChange={e=>setField("status",e.target.value)}><option value="">Statü seçin (statü seçilirse satış süreci başlar)</option>{STATUSES.map(st=><option key={st} value={st}>{st}</option>)}</select></Field></div><Field label="Görüşme notları"><textarea rows="3" value={form.notes||""} onChange={e=>setField("notes",e.target.value)} placeholder="Firma hakkında notlarınızı yazın..."/></Field><div className="reminder-form"><div className="reminder-form-title"><CalendarClock size={16}/> Hatırlatma</div><div className="form-grid"><Field label="Takip türü"><select value={form.reminderType||"Ara"} onChange={e=>setField("reminderType",e.target.value)}><option>Ara</option><option>Mail at</option><option>PF sor</option></select></Field><Field label="Tarih ve saat"><input type="datetime-local" value={form.reminder||""} onChange={e=>setField("reminder",e.target.value)}/></Field></div></div></div><div className="modal-foot"><button type="button" className="btn btn-secondary" onClick={()=>setModal(false)}>Vazgeç</button><button className="btn btn-primary" type="submit" disabled={savingForm}>{savingForm?<Activity size={16} className="spin"/>:<Check size={16}/>}{savingForm?"Kaydediliyor…":editing?"Değişiklikleri kaydet":"Kaydı oluştur"}</button></div></form></div>}
 
+    {importPreview&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&!importing&&setImportPreview(null)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="import-preview-title"><div className="modal-head"><div><span className="eyebrow">LİSTE KONTROLÜ</span><h2 id="import-preview-title">Yükleme onayı</h2></div><button type="button" className="icon-btn" onClick={()=>setImportPreview(null)} disabled={importing}><X size={19}/></button></div><div className="modal-body"><p><b>{importPreview.file.name}</b> dosyası kontrol edildi. Aşağıdaki kayıtlar CRM ile karşılaştırıldı:</p><div className="mail-server-note"><b>Dosyada bulunan benzersiz e-posta</b><span>{importPreview.total.toLocaleString("tr-TR")} kayıt</span></div><div className="form-grid"><div className="mail-server-note"><b>CRM'de zaten var</b><span>{importPreview.existingInCrm.toLocaleString("tr-TR")} firma</span></div><div className="mail-server-note"><b>Gönderildi listesinde var</b><span>{importPreview.existingInSentList.toLocaleString("tr-TR")} e-posta</span></div><div className="mail-server-note"><b>Yeni eklenecek</b><span>{importPreview.records.length.toLocaleString("tr-TR")} firma</span></div><div className="mail-server-note"><b>Dosya içinde tekrarlı</b><span>{importPreview.repeatedInFile.toLocaleString("tr-TR")} kayıt</span></div><div className="mail-server-note"><b>Geçersiz / okunamayan</b><span>{importPreview.invalid.toLocaleString("tr-TR")} kayıt</span></div></div><p className="mail-privacy-note">Mevcut firma kayıtları ve statüleri değiştirilmez. Yalnızca yeni e-posta adresleri eklenir.</p></div><div className="modal-foot"><button type="button" className="btn btn-secondary" onClick={()=>setImportPreview(null)} disabled={importing}>Vazgeç</button><button type="button" className="btn btn-primary" onClick={confirmImport} disabled={importing||!importPreview.records.length}>{importing?<Activity size={16} className="spin"/>:<Check size={16}/>} {importing?"Yükleniyor…":importPreview.records.length? "Evet, yükle":"Yeni firma yok"}</button></div></section></div>}
     {startProcessOpen&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setStartProcessOpen(false)}><form className="modal" onSubmit={e=>{e.preventDefault();beginSalesProcess();}}><div className="modal-head"><div><span className="eyebrow">SATIŞ SÜRECİ</span><h2>CRM sürecini başlat</h2></div><button type="button" className="icon-btn" onClick={()=>setStartProcessOpen(false)}><X size={19}/></button></div><div className="modal-body"><p>{current?.company||current?.email} firması satış sürecine alınacak. Başlangıç statüsü zorunludur.</p><Field label="İlk satış statüsü *"><select required value={startProcessStatus} onChange={e=>setStartProcessStatus(e.target.value)}><option value="">Statü seçin</option>{STATUSES.map(st=><option key={st} value={st}>{st}</option>)}</select></Field></div><div className="modal-foot"><button type="button" className="btn btn-secondary" onClick={()=>setStartProcessOpen(false)}>Vazgeç</button><button className="btn btn-primary" type="submit" disabled={!startProcessStatus}><Check size={16}/> Süreci başlat</button></div></form></div>}
     {mailComposeOpen&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&!mailComposeBusy&&setMailComposeOpen(false)}><form className="modal" onSubmit={sendCrmEmail}><div className="modal-head"><div><span className="eyebrow">CRM E-POSTA GÖNDERİMİ</span><h2>Yeni e-posta</h2></div><button type="button" className="icon-btn" onClick={()=>setMailComposeOpen(false)} disabled={mailComposeBusy}><X size={19}/></button></div><div className="modal-body"><Field label="Alıcı e-posta adresi *"><input type="email" required value={mailComposeTo} onChange={e=>setMailComposeTo(e.target.value)} placeholder="ornek@firma.com"/></Field><Field label="Konu *"><input required maxLength={500} value={mailComposeSubject} onChange={e=>setMailComposeSubject(e.target.value)} placeholder="E-posta konusu"/></Field><Field label="Mesaj *"><textarea required rows="9" maxLength={30000} value={mailComposeBody} onChange={e=>setMailComposeBody(e.target.value)} placeholder="Mesajınızı yazın..."/></Field><p className="mail-privacy-note">Başarılı gönderimler E-posta takibi bölümüne kaydedilir.</p></div><div className="modal-foot"><button type="button" className="btn btn-secondary" onClick={()=>setMailComposeOpen(false)} disabled={mailComposeBusy}>Vazgeç</button><button className="btn btn-primary" type="submit" disabled={mailComposeBusy||!mailComposeTo.trim()||!mailComposeSubject.trim()||!mailComposeBody.trim()}><Mail size={16}/>{mailComposeBusy?"Gönderiliyor…":"Gönder"}</button></div></form></div>}
     {mailTestOpen&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&closeMailTest()}><form className="modal mail-test-modal" onSubmit={testMailConnection}><div className="modal-head"><div><span className="eyebrow">E-POSTA ENTEGRASYONU</span><h2>Gelen kutusunu test et</h2></div><button type="button" className="icon-btn" onClick={closeMailTest}><X size={19}/></button></div><div className="modal-body"><div className="mail-server-note"><b>IMAP sunucusu</b><span>pm.paynkolay.com.tr · 993 · SSL/TLS</span></div><Field label="E-posta adresi"><input type="email" required value={mailTestUser} onChange={e=>setMailTestUser(e.target.value)} autoComplete="username"/></Field><Field label="E-posta parolası"><input type="password" required value={mailTestPassword} onChange={e=>setMailTestPassword(e.target.value)} autoComplete="current-password"/></Field><p className="mail-privacy-note">Parola yalnızca bağlantı testi için kullanılır; kaydedilmez ve test tamamlanınca temizlenir.</p>{mailDiagResult&&<div className={mailDiagResult.ok?"mail-test-result success":"mail-test-result error"}>{mailDiagResult.text}</div>}{mailTestResult&&<div className={mailTestResult.ok?"mail-test-result success":"mail-test-result error"}>{mailTestResult.text}</div>}</div><div className="modal-foot"><button type="button" className="btn btn-secondary" onClick={diagnoseMailServer} disabled={mailDiagBusy}>{mailDiagBusy?"Kontrol ediliyor…":"Sunucu erişimini kontrol et"}</button><button type="button" className="btn btn-secondary" onClick={closeMailTest}>Kapat</button><button className="btn btn-primary" type="submit" disabled={mailTestBusy}><Mail size={16}/>{mailTestBusy?"Bağlantı deneniyor…":"Parolayla test et"}</button></div></form></div>}
