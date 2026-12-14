@@ -342,6 +342,18 @@ app.get("/api/uploaded-lists", requireAuth, async (_req,res) => { try { const {r
 app.post("/api/uploaded-lists", requireAuth, async (req,res) => { const name=String(req.body?.name||"").trim().slice(0,255); const count=Number(req.body?.personCount); const type=String(req.body?.listType||"Firma listesi").slice(0,80); if(!name||!Number.isInteger(count)||count<0) return res.status(400).json({error:"Liste adı ve kişi sayısı gerekli."}); try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_uploaded_lists(id,name,person_count,list_type) VALUES($1,$2,$3,$4) RETURNING id,name,person_count,list_type,uploaded_at",[id,name,count,type]); const r=rows[0]; res.json({list:{id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}}); } catch(error) { console.error("POST uploaded lists",error); res.status(500).json({error:"Liste geçmişi kaydedilemedi."}); } });
 app.delete("/api/uploaded-lists/:id", requireAuth, async (req,res) => { try { const result=await pool.query("DELETE FROM crm_uploaded_lists WHERE id=$1",[String(req.params.id)]); if(!result.rowCount) return res.status(404).json({error:"Liste bulunamadı."}); res.json({ok:true}); } catch(error) { console.error("DELETE uploaded list",error); res.status(500).json({error:"Liste silinemedi."}); } });
 
+app.post("/api/contacts/clear-sent-status", requireAuth, async (_req, res) => {
+  try {
+    const result = await pool.query(
+      "UPDATE crm_contacts SET status='', updated_at=NOW() WHERE BTRIM(COALESCE(status,''))='Mail gönderildi'"
+    );
+    res.json({ ok: true, cleared: result.rowCount || 0 });
+  } catch (error) {
+    console.error("POST clear sent mail statuses", error);
+    res.status(500).json({ error: "Mail gönderildi statüleri temizlenemedi." });
+  }
+});
+
 app.get("/api/contacts", requireAuth, async (_req, res) => {
   try {
     const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
