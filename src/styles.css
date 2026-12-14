@@ -199,7 +199,5 @@ html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
   .detail-status,.detail-head,.inbox-detail-head{min-width:0}
 }
 
-/* Original upload-button styling */
-.upload-picker-label{position:relative;overflow:hidden;cursor:pointer}
-.upload-picker-label input[type="file"]{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer;z-index:2}
-.upload-picker-label:has(input:disabled){opacity:.55;cursor:not-allowed}
+/* Keep the upload controls visually identical; picker is opened by the native Safari API. */
+.native-file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
