@@ -368,6 +368,7 @@ function App() {
     const file = e.target.files?.[0];
     if (!file) return;
     setImporting(true);
+    notify("Dosya okunuyor ve e-posta adresleri kontrol ediliyor…");
     try {
       if (file.size > 40 * 1024 * 1024) throw new Error("Dosya boyutu 40 MB sınırını aşıyor.");
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
@@ -476,12 +477,22 @@ function App() {
         notify("Yeni firma eklenmedi. " + duplicates + " kayıt zaten vardı; " + invalid + " geçersiz adres atlandı.");
         return;
       }
-      const saved = await save([...imported, ...records]);
-      if (!saved) return;
-      setSelected(imported[0].id);
-      await registerUploadedList(file, imported.length, "Firma listesi");
-      setImportResult({ type: "Firma listesi", file: file.name, loaded: imported.length, existed: duplicates, invalid });
-      notify(imported.length + " yeni firma eklendi. " + duplicates + " kayıt zaten vardı; " + invalid + " geçersiz adres atlandı.");
+      notify(imported.length.toLocaleString("tr-TR") + " yeni kayıt bulundu. CRM'e aktarılıyor…");
+      const response = await fetch("/api/contacts/import", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ records: imported })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Firmalar CRM'e aktarılamadı.");
+      const createdRecords = result.records || [];
+      const updated = [...createdRecords, ...records];
+      setRecords(updated);
+      try { localStorage.setItem("sales-crm-records", JSON.stringify(updated)); } catch {}
+      if (createdRecords.length) setSelected(createdRecords[0].id);
+      const alreadyExisted = duplicates + Math.max(0, imported.length - createdRecords.length);
+      await registerUploadedList(file, createdRecords.length, "Firma listesi");
+      setImportResult({ type: "Firma listesi", file: file.name, loaded: createdRecords.length, existed: alreadyExisted, invalid });
+      notify(createdRecords.length.toLocaleString("tr-TR") + " firma yüklendi. " + alreadyExisted.toLocaleString("tr-TR") + " firma zaten vardı; " + invalid + " geçersiz adres atlandı.");
     } catch (error) {
       notify(error?.message || "Dosya okunamadı. Excel veya CSV dosyasını kontrol edin.");
     } finally {
