@@ -323,7 +323,7 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
       const values=[];
       const tuples=batch.map((email,index)=>{
         values.push(crypto.randomUUID(),email,"Mail gönderildi",String(req.body?.source || "").trim().slice(0,255));
-        const offset=index*3;
+        const offset=index*4;
         return `(${offset+1},${offset+2},${offset+3},FALSE,NOW(),${offset+4})`;
       });
       const inserted=await client.query(
@@ -381,7 +381,7 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
   const vals = [
     id, email, r.company || "", r.phone || "", r.revenue || "", r.provider || "",
     r.commission || "", r.website || "", r.partner || "", r.status || "", !!r.isInSalesProcess,
-    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara"
+    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || ""
   ];
   try {
     const { rows } = await pool.query(
