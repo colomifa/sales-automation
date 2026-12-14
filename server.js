@@ -304,6 +304,17 @@ app.get("/api/email-activities", requireAuth, async (_req,res) => { try { const 
 app.post("/api/email-activities", requireAuth, async (req,res) => { const email=String(req.body?.email||"").trim().toLowerCase(); const type=String(req.body?.type||""); const allowed=["sent","reminder_sent","reply_received","delivery_error"]; if(!email||!email.includes("@")||!allowed.includes(type)) return res.status(400).json({error:"Geçerli e-posta adresi ve kategori gerekli."}); const subject=String(req.body?.subject||"").slice(0,500); const details=String(req.body?.details||"").slice(0,3000); const sourceUid=String(req.body?.sourceUid||"").slice(0,255)||null; try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_email_activities(id,contact_id,email,type,subject,details,source_uid) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (source_uid) DO NOTHING RETURNING id,contact_id,email,type,subject,details,occurred_at,source_uid",[id,String(req.body?.contactId||"")||null,email,type,subject,details,sourceUid]); if(!rows.length) return res.json({ok:true,duplicate:true}); const r=rows[0]; res.json({ok:true,activity:{id:r.id,contactId:r.contact_id,email:r.email,type:r.type,subject:r.subject,details:r.details,occurredAt:r.occurred_at,sourceUid:r.source_uid}}); } catch(error) { console.error("POST email activity",error); res.status(500).json({error:"E-posta hareketi kaydedilemedi."}); } });
 
 app.get("/api/sent-emails", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT email FROM crm_sent_emails ORDER BY email"); res.json({emails:rows.map(r=>r.email)}); } catch(error) { console.error("GET sent emails",error); res.status(500).json({error:"Gönderilmiş e-posta havuzu alınamadı."}); } });
+app.post("/api/sent-emails/preview", requireAuth, async (req,res) => {
+  const input=Array.isArray(req.body?.emails)?req.body.emails:[];
+  if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta kontrol edilebilir."});
+  const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)))];
+  if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
+  try {
+    const {rows}=await pool.query("WITH input AS (SELECT UNNEST($1::text[]) AS email) SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE c.email IS NOT NULL)::int AS existing_in_crm, COUNT(*) FILTER (WHERE s.email IS NOT NULL)::int AS previously_sent FROM input i LEFT JOIN LATERAL (SELECT email FROM crm_contacts WHERE LOWER(BTRIM(email))=i.email LIMIT 1) c ON TRUE LEFT JOIN LATERAL (SELECT email FROM crm_sent_emails WHERE LOWER(BTRIM(email))=i.email LIMIT 1) s ON TRUE",[emails]);
+    const r=rows[0];
+    res.json({total:Number(r.total),existingInCrm:Number(r.existing_in_crm),previouslySent:Number(r.previously_sent),newToCrm:Math.max(0,Number(r.total)-Number(r.existing_in_crm))});
+  } catch(error) { console.error("POST sent list preview",error); res.status(500).json({error:"Liste CRM ile karşılaştırılamadı."}); }
+});
 app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   const input=Array.isArray(req.body?.emails)?req.body.emails:[];
   if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta aktarılabilir."});
@@ -313,6 +324,10 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   try {
     await client.query("BEGIN");
     await client.query("LOCK TABLE crm_contacts IN SHARE ROW EXCLUSIVE MODE");
+    for(let i=0;i<emails.length;i+=500) {
+      const batch=emails.slice(i,i+500);
+      await client.query("INSERT INTO crm_sent_emails(email,source,first_marked_at,last_marked_at) SELECT x.email,$2,NOW(),NOW() FROM UNNEST($1::text[]) AS x(email) ON CONFLICT(email) DO UPDATE SET source=EXCLUDED.source,last_marked_at=NOW()",[batch,source]);
+    }
     let created=0, marked=0, matched=0;
     const source=String(req.body?.source || "").trim().slice(0,255);
     for(let i=0;i<emails.length;i+=500) {
