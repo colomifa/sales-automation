@@ -329,8 +329,8 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
       const inserted=await client.query(
         `INSERT INTO crm_contacts (id,email,status,is_in_sales_process,updated_at,source_list)
          SELECT v.id,v.email,v.status,FALSE,NOW(),v.source_list
-         FROM (VALUES ${tuples.join(",")}) AS v(id,email,status,source_list)
-         WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=v.email)
+         FROM (VALUES ${tuples.join(",")}) AS v(id,email,status,is_in_sales_process,updated_at,source_list)
+         WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=LOWER(BTRIM(v.email::text)))
          RETURNING id`,
         values
       );
