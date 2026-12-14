@@ -540,7 +540,9 @@ function App() {
       const sent = new Set((data.emails || []).map(value => String(value).trim().toLowerCase()));
       const unsent = records.filter(r => {
         const email = String(r.email || "").trim().toLowerCase();
-        return email && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) && !sent.has(email) && !["Mail gönderildi","Toplu mail gönderildi"].includes(r.status);
+        const parts = email.split("@");
+        const validEmail = parts.length === 2 && parts[0].length > 0 && parts[1].includes(".") && !email.includes(" ");
+        return validEmail && !sent.has(email) && !["Mail gönderildi","Toplu mail gönderildi"].includes(String(r.status || "").trim());
       });
       if (!unsent.length) { notify("Mail gönderilmemiş uygun firma bulunamadı."); return; }
       const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"];
