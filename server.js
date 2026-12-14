@@ -306,29 +306,23 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   if(input.length>100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 e-posta aktarılabilir."});
   const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))];
   if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
-  const source=String(req.body?.source||"Yüklenen gönderim listesi").slice(0,255);
   const client=await pool.connect();
-  let updated=0, created=0;
   try {
     await client.query("BEGIN");
+    let matched=0, marked=0;
     for(let i=0;i<emails.length;i+=1000) {
       const batch=emails.slice(i,i+1000);
-      await client.query("INSERT INTO crm_sent_emails(email,source) SELECT unnest($1::text[]),$2 ON CONFLICT(email) DO UPDATE SET source=EXCLUDED.source,last_marked_at=NOW()",[batch,source]);
-      const changed = await client.query("UPDATE crm_contacts SET status=CASE WHEN COALESCE(status,'')='' THEN 'Mail gönderildi' ELSE status END,is_in_sales_process=TRUE,updated_at=NOW() WHERE LOWER(email)=ANY($1::text[])",[batch]);
-      updated += changed.rowCount || 0;
-      const inserted = await client.query(
-        "INSERT INTO crm_contacts(id,email,company,status,is_in_sales_process,notes) SELECT gen_random_uuid()::text,s.email,'','Mail gönderildi',TRUE,'Gönderilmiş e-posta listesinden CRM’e eklendi: ' || $2 FROM unnest($1::text[]) AS s(email) WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(c.email)=s.email) RETURNING id,email",
-        [batch,source]
+      const result=await client.query(
+        "UPDATE crm_contacts SET status='Mail gönderildi', updated_at=NOW() WHERE LOWER(email)=ANY($1::text[]) AND COALESCE(BTRIM(status),'')=''",
+        [batch]
       );
-      created += inserted.rowCount || 0;
-      await client.query(
-        "INSERT INTO crm_email_activities(id,contact_id,email,type,subject,details,source_uid) SELECT gen_random_uuid()::text,c.id,s.email,'sent','Toplu gönderim listesi içe aktarıldı',$2,'sent-import:' || s.email FROM unnest($1::text[]) AS s(email) JOIN crm_contacts c ON LOWER(c.email)=s.email ON CONFLICT(source_uid) DO NOTHING",
-        [batch,source]
-      );
+      marked += result.rowCount || 0;
+      const count=await client.query("SELECT COUNT(*)::int AS count FROM crm_contacts WHERE LOWER(email)=ANY($1::text[])",[batch]);
+      matched += Number(count.rows[0]?.count || 0);
     }
     await client.query("COMMIT");
-    res.json({ok:true,imported:emails.length,updated,created});
-  } catch(error) { await client.query("ROLLBACK"); console.error("POST sent emails import",error); res.status(500).json({error:"Gönderilmiş e-postalar CRM'e işlenemedi."}); }
+    res.json({ok:true,imported:emails.length,matched,marked,notFound:Math.max(0,emails.length-matched)});
+  } catch(error) { await client.query("ROLLBACK"); console.error("POST sent list match",error); res.status(500).json({error:"Gönderim listesi firma havuzuyla eşleştirilemedi."}); }
   finally { client.release(); }
 });
 
