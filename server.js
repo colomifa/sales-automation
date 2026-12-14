@@ -314,7 +314,7 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
     for(let i=0;i<emails.length;i+=1000) {
       const batch=emails.slice(i,i+1000);
       await client.query("INSERT INTO crm_sent_emails(email,source) SELECT unnest($1::text[]),$2 ON CONFLICT(email) DO UPDATE SET source=EXCLUDED.source,last_marked_at=NOW()",[batch,source]);
-      const changed = await client.query("UPDATE crm_contacts SET status='Mail gönderildi',is_in_sales_process=TRUE,updated_at=NOW() WHERE LOWER(email)=ANY($1::text[])",[batch]);
+      const changed = await client.query("UPDATE crm_contacts SET status=CASE WHEN COALESCE(status,'')='' THEN 'Mail gönderildi' ELSE status END,is_in_sales_process=TRUE,updated_at=NOW() WHERE LOWER(email)=ANY($1::text[])",[batch]);
       updated += changed.rowCount || 0;
       const inserted = await client.query(
         "INSERT INTO crm_contacts(id,email,company,status,is_in_sales_process,notes) SELECT gen_random_uuid()::text,s.email,'','Mail gönderildi',TRUE,'Gönderilmiş e-posta listesinden CRM’e eklendi: ' || $2 FROM unnest($1::text[]) AS s(email) WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(c.email)=s.email) RETURNING id,email",
