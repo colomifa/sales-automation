@@ -345,7 +345,6 @@ function App() {
       if (!response.ok) throw new Error(data.error || "Firma statüsü güncellenemedi.");
       const updated = records.map(r => String(r.id) === String(record.id) ? data.record : r);
       setRecords(updated);
-      try { localStorage.setItem("sales-crm-records", JSON.stringify(updated)); } catch {}
       notify("Firma statüsü güncellendi.");
     } catch(error) {
       notify(error.message || "Firma statüsü güncellenemedi.");
@@ -554,7 +553,6 @@ function App() {
       const createdRecords = result.records || [];
       const updated = [...createdRecords, ...records];
       setRecords(updated);
-      try { localStorage.setItem("sales-crm-records", JSON.stringify(updated)); } catch {}
       if (createdRecords.length) setSelected(createdRecords[0].id);
       const existed = importPreview.existingInCrm + importPreview.existingInSentList + importPreview.repeatedInFile + Math.max(0, imported.length - createdRecords.length);
       await registerUploadedList(file, createdRecords.length, "Firma listesi");
@@ -578,7 +576,6 @@ function App() {
       if (!refreshed.ok) throw new Error("Firma havuzu yenilenemedi.");
       const updatedRecords = await refreshed.json();
       setRecords(updatedRecords);
-      try { localStorage.setItem("sales-crm-records", JSON.stringify(updatedRecords)); } catch {}
       setImportResult(null);
       notify(data.cleared.toLocaleString("tr-TR") + ' firmanın "Mail gönderildi" statüsü temizlendi. Diğer bilgiler ve statüler korundu.');
     } catch (error) {
@@ -649,7 +646,6 @@ function App() {
       const freshRecords = await response.json().catch(() => []);
       if (!response.ok) throw new Error(freshRecords.error || "Firma havuzu güncellenemedi.");
       setRecords(freshRecords);
-      try { localStorage.setItem("sales-crm-records", JSON.stringify(freshRecords)); } catch {}
       const validRecords = freshRecords.filter(r => {
         const email = String(r.email || "").trim().toLowerCase();
         const parts = email.split("@");
@@ -681,7 +677,6 @@ function App() {
       if (!response.ok) throw new Error(data.error || "Giriş yapılamadı.");
       setAuthenticated(true); setLoginPassword("");
       const list = await fetch("/api/contacts").then(r=>r.json());
-      setRecords(list); try { localStorage.setItem("sales-crm-records",JSON.stringify(list)); } catch {} if(list.length)setSelected(list[0].id);
     } catch (error) { setAuthError(error.message || "Giriş başarısız."); }
   };
   const logout = async () => { await fetch("/api/auth/logout",{method:"POST"}); setAuthenticated(false); setRecords([]); };
