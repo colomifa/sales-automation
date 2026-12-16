@@ -606,7 +606,7 @@ function App() {
     if (!confirm('"Mail gönderildi" statüsündeki firmaların statüsü boşaltılacak. Firma bilgileri ve diğer statüler korunacak. Devam edilsin mi?')) return;
     setImporting(true);
     try {
-      const response = await fetch("/api/contacts/clear-sent-status", { method:"POST" });
+      const response = await fetch("/api/contacts/clear-sent-status", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({confirm:true}) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Statüler temizlenemedi.");
       const refreshed = await fetch("/api/contacts", { cache:"no-store" });
