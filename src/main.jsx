@@ -831,19 +831,11 @@ function App() {
       <button className="btn btn-secondary btn-small" onClick={()=>setDeleteSelectedIds([])}>Seçimi temizle</button>
       <strong style={{marginLeft:"auto"}}>{deleteSelectedIds.length.toLocaleString("tr-TR")} firma seçildi</strong>
     </div>
-    <div style={{marginTop:12,border:"1px solid var(--border)",borderRadius:10,overflow:"hidden"}}>
-      <div style={{padding:10,background:"var(--surface-muted)",fontWeight:700}}>Statüsü boş olanlar · {(deletePreview.matches||[]).filter(row=>!String(row.status||"").trim()).length.toLocaleString("tr-TR")}</div>
-      {(deletePreview.matches||[]).filter(row=>!String(row.status||"").trim()).map(row=><label key={row.id} className="reminder-row" style={{padding:"9px 12px",cursor:"pointer"}}>
-        <input type="checkbox" checked={deleteSelectedIds.includes(String(row.id))} onChange={()=>toggleDeleteContact(row.id)}/>
-        <div className="reminder-copy"><b>{row.company||"Firma adı yok"}</b><span>{row.email}</span></div><strong>Statüsü boş</strong>
-      </label>)}
-      <div style={{padding:10,background:"var(--surface-muted)",fontWeight:700,borderTop:"1px solid var(--border)"}}>Diğer statüler · {(deletePreview.matches||[]).filter(row=>!!String(row.status||"").trim()).length.toLocaleString("tr-TR")}</div>
-      {(deletePreview.matches||[]).filter(row=>!!String(row.status||"").trim()).map(row=><label key={row.id} className="reminder-row" style={{padding:"9px 12px",cursor:"pointer"}}>
-        <input type="checkbox" checked={deleteSelectedIds.includes(String(row.id))} onChange={()=>toggleDeleteContact(row.id)}/>
-        <div className="reminder-copy"><b>{row.company||"Firma adı yok"}</b><span>{row.email}</span></div><strong>{row.status}</strong>
-      </label>)}
-      {!(deletePreview.matches||[]).length&&<div className="empty-state">Dosyadaki e-postalarla eşleşen CRM firması bulunamadı.</div>}
+    <div className="form-grid" style={{marginTop:12}}>
+      <div className="mail-server-note"><b>Statüsü boş olan kayıt</b><span>{(deletePreview.matches||[]).filter(row=>!String(row.status||"").trim()).length.toLocaleString("tr-TR")} firma</span></div>
+      <div className="mail-server-note"><b>Diğer statülerdeki kayıt</b><span>{(deletePreview.matches||[]).filter(row=>!!String(row.status||"").trim()).length.toLocaleString("tr-TR")} firma</span></div>
     </div>
+    {!(deletePreview.matches||[]).length&&<div className="empty-state">Dosyadaki e-postalarla eşleşen CRM firması bulunamadı.</div>}
     <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop:12}}>
       <button className="btn btn-danger" disabled={!deleteSelectedIds.length||deleteBusy} onClick={deleteSelectedContacts}><Trash2 size={15}/>{deleteBusy?"Siliniyor…":"Seçilen "+deleteSelectedIds.length.toLocaleString("tr-TR")+" firmayı sil"}</button>
       <small>Yalnızca seçtiğin CRM kayıtları silinir. Dosyada olup CRM'de bulunmayan adresler etkilenmez.</small>
