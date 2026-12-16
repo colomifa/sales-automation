@@ -1,9 +1,18 @@
 import pg from "pg";
+import { URL } from "node:url";
 const { Client } = pg;
 
 const sourceUrl = process.env.SOURCE_DATABASE_URL;
 const targetUrl = process.env.DATABASE_URL;
 if (!sourceUrl || !targetUrl) throw new Error("SOURCE_DATABASE_URL and DATABASE_URL are required");
+
+function safeHost(label, raw) {
+  try { console.log(label + " host=" + new URL(raw).hostname + " port=" + (new URL(raw).port || "default")); }
+  catch { console.log(label + " URL format invalid"); }
+}
+safeHost("SOURCE", sourceUrl);
+safeHost("TARGET", targetUrl);
+
 const makeClient = (url, name) => new Client({
   connectionString: url,
   ssl: url.includes("railway.internal") ? false : { rejectUnauthorized: false },
@@ -17,8 +26,13 @@ const tables = ["crm_contacts", "crm_sent_emails", "crm_email_activities", "crm_
 const quote = (s) => '"' + String(s).replaceAll('"', '""') + '"';
 
 try {
-  await source.connect();
-  await target.connect();
+  console.log("Connecting to SOURCE (read-only)...");
+  try { await source.connect(); console.log("SOURCE connection OK"); }
+  catch (e) { console.error("SOURCE connection FAILED:", e.code || "", e.message); throw e; }
+  console.log("Connecting to TARGET (TEST)...");
+  try { await target.connect(); console.log("TARGET connection OK"); }
+  catch (e) { console.error("TARGET connection FAILED:", e.code || "", e.message); throw e; }
+
   await source.query("SET default_transaction_read_only = on");
   const sourceCounts = {};
   for (const table of tables) {
