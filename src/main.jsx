@@ -252,7 +252,7 @@ function App() {
       const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "" });
       const emailColumn = Object.keys(rows[0] || {}).find(key => /temiz e-posta|e-?posta|email|mail/i.test(key));
       if (!emailColumn) throw new Error("Dosyada e-posta sütunu bulunamadı.");
-      const emails = [...new Set(rows.flatMap(row => String(row[emailColumn] || "").split(/[;,\\n\\r]+/).map(value => value.trim().toLowerCase()).filter(value => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value))))];
+      const emails = [...new Set(rows.flatMap(row => String(row[emailColumn] || "").split(/[;,\n\r]+/).map(value => value.trim().toLowerCase()).filter(value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))))];
       if (!emails.length) throw new Error("Dosyada geçerli e-posta adresi bulunamadı.");
       const response = await fetch("/api/contacts/delete-preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
