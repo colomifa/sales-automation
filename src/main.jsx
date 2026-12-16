@@ -541,8 +541,13 @@ function App() {
             if (!emailPattern.test(email)) { invalid++; continue; }
             if (fileSeen.has(email)) { repeatedInFile++; continue; }
             fileSeen.add(email);
-            if (crmSentStatusSet.has(email)) { existingInSentList++; continue; }
-            if (crmSet.has(email)) { existingInCrm++; continue; }
+            if (crmSet.has(email)) {
+              existingInCrm++;
+              // Send existing CRM emails too: the backend only appends source_list
+              // for matches and does not overwrite their CRM fields.
+              imported.push({ id: crypto.randomUUID(), email, sourceList: file.name });
+              continue;
+            }
             if (sentSet.has(email)) { existingInSentList++; continue; }
             const value = key => columns[key] >= 0 ? String(row[columns[key]] ?? "").trim() : "";
             const notes = [];
@@ -610,9 +615,12 @@ function App() {
         if (!response.ok) throw new Error(result.error || "Firma listesi içe aktarılamadı.");
         createdRecords.push(...(result.records || []));
       }
-      setRecords(currentRecords => [...createdRecords, ...currentRecords.filter(r => !createdRecords.some(created => String(created.id) === String(r.id)))]);
+      const refreshedResponse = await fetch("/api/contacts", { cache: "no-store" });
+      if (!refreshedResponse.ok) throw new Error("Yükleme tamamlandı ancak firma listesi yenilenemedi.");
+      const refreshedRecords = await refreshedResponse.json();
+      setRecords(refreshedRecords);
       if (createdRecords.length) setSelected(createdRecords[0].id);
-      const existed = importPreview.existingInCrm + importPreview.existingInSentList + importPreview.repeatedInFile + Math.max(0, imported.length - createdRecords.length);
+      const existed = importPreview.existingInCrm + importPreview.existingInSentList + importPreview.repeatedInFile + Math.max(0, imported.length - importPreview.existingInCrm - createdRecords.length);
       let listHistorySaved = true;
       try { await registerUploadedList(file, imported.length, "Firma listesi"); }
       catch (historyError) { listHistorySaved = false; console.error("Upload list history save failed:", historyError); }
