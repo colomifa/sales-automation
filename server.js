@@ -412,7 +412,7 @@ app.get("/api/contacts/diagnostics", requireAuth, async (_req, res) => {
 app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
   const raw = Array.isArray(req.body?.emails) ? req.body.emails : [];
   if (raw.length > 100000) return res.status(413).json({ error: "Tek seferde en fazla 100.000 e-posta kontrol edilebilir." });
-  const valid = value => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+  const valid = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
   const emails = [...new Set(raw.map(value => String(value || "").trim().toLowerCase()).filter(valid))];
   if (!emails.length) return res.status(400).json({ error: "Dosyada geçerli e-posta adresi bulunamadı." });
   try {
