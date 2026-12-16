@@ -105,6 +105,19 @@ function requireAuth(req, res, next) {
 }
 
 async function initializeDatabase() {
+  // Cancel obsolete, stuck preview/schema queries left by earlier deployments.
+  const cleanup = await pool.query(`
+    SELECT pid, pg_cancel_backend(pid) AS cancelled
+    FROM pg_stat_activity
+    WHERE pid <> pg_backend_pid()
+      AND state = 'active'
+      AND (
+        query LIKE '%LOWER(BTRIM(c.email))=i.email%'
+        OR query LIKE 'ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS is_in_sales_process%'
+        OR query LIKE 'CREATE INDEX IF NOT EXISTS crm_contacts_email_idx%'
+      )
+  `);
+  if (cleanup.rowCount) console.log(`Cancelled ${cleanup.rowCount} obsolete database queries`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS crm_contacts (
       id TEXT PRIMARY KEY,
