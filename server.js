@@ -412,6 +412,10 @@ app.get("/api/contacts/diagnostics", requireAuth, async (_req, res) => {
         COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='' AND ${validEmail})::int AS valid_unsent,
         COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='' AND COALESCE(is_in_sales_process,FALSE)=TRUE AND ${validEmail})::int AS unsent_inside_sales_process,
         COUNT(*) FILTER (WHERE NOT (${validEmail}))::int AS invalid_email,
+        COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='' AND COALESCE(is_in_sales_process,FALSE)=TRUE)::int AS blank_status_in_process,
+        COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')<>'' AND COALESCE(is_in_sales_process,FALSE)=FALSE)::int AS status_outside_process,
+        COUNT(*) FILTER (WHERE reminder_completed=TRUE AND COALESCE(BTRIM(reminder),'')='')::int AS completed_without_reminder,
+        COUNT(*) FILTER (WHERE reminder_completed=TRUE AND reminder_completed_at IS NULL)::int AS completed_without_timestamp,
         (COUNT(*) - COUNT(DISTINCT LOWER(BTRIM(email))))::int AS duplicate_email_rows
       FROM crm_contacts
     `);
@@ -424,6 +428,10 @@ app.get("/api/contacts/diagnostics", requireAuth, async (_req, res) => {
       unsentInsideSalesProcess: Number(r.unsent_inside_sales_process || 0),
       invalidEmail: Number(r.invalid_email || 0),
       duplicateEmailRows: Number(r.duplicate_email_rows || 0),
+      blankStatusInSalesProcess: Number(r.blank_status_in_process || 0),
+      statusOutsideSalesProcess: Number(r.status_outside_process || 0),
+      completedWithoutReminder: Number(r.completed_without_reminder || 0),
+      completedWithoutTimestamp: Number(r.completed_without_timestamp || 0),
       checkedAt: new Date().toISOString()
     });
   } catch (error) {
