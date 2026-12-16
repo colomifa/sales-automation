@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const { Pool } = pg;
 const app = express();
+app.set('trust proxy', 1);
 const port = Number(process.env.PORT || 3000);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -61,6 +62,11 @@ app.post("/api/auth/login", (req, res) => {
   if (!ok) {
     attempt.count += 1;
     loginAttempts.set(ip, attempt);
+    if (loginAttempts.size > 5000) {
+      const now = Date.now();
+      for (const [key, value] of loginAttempts) if (value.resetAt < now) loginAttempts.delete(key);
+      if (loginAttempts.size > 5000) loginAttempts.delete(loginAttempts.keys().next().value);
+    }
     return res.status(401).json({ error: "Şifre hatalı." });
   }
   loginAttempts.delete(ip);
@@ -114,8 +120,6 @@ async function initializeDatabase() {
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed_at TIMESTAMPTZ");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS source_list TEXT NOT NULL DEFAULT ''");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS mail_sent_at TIMESTAMPTZ");
-  await pool.query("UPDATE crm_contacts SET status = '' WHERE status = 'Teklif iletilecek'");
-  await pool.query("UPDATE crm_contacts SET is_in_sales_process = TRUE WHERE COALESCE(status,'') <> '' AND is_in_sales_process = FALSE");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_idx ON crm_contacts (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
 }
@@ -367,7 +371,7 @@ app.delete("/api/uploaded-lists/:id", requireAuth, async (req,res) => { try { co
 app.post("/api/contacts/clear-sent-status", requireAuth, async (_req, res) => {
   try {
     const result = await pool.query(
-      "UPDATE crm_contacts SET status='', updated_at=NOW() WHERE BTRIM(COALESCE(status,''))='Mail gönderildi'"
+      "UPDATE crm_contacts SET status='', is_in_sales_process=FALSE, updated_at=NOW() WHERE BTRIM(COALESCE(status,''))='Mail gönderildi'"
     );
     res.json({ ok: true, cleared: result.rowCount || 0 });
   } catch (error) {
@@ -493,10 +497,23 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
     r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null
   ];
   try {
-    const { rows } = await pool.query(
-      `INSERT INTO crm_contacts (${columns.join(",")}, updated_at) VALUES (${vals.map((_, i) => "$" + (i + 1)).join(",")}, NOW()) RETURNING *`,
-      vals
-    );
+    const client = await pool.connect();
+    let rows;
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(71420519)");
+      const duplicate = await client.query("SELECT 1 FROM crm_contacts WHERE LOWER(BTRIM(email))=LOWER(BTRIM($1)) LIMIT 1", [email]);
+      if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi zaten kayıtlı."}); }
+      const result = await client.query(
+        `INSERT INTO crm_contacts (${columns.join(",")}, updated_at) VALUES (${vals.map((_, i) => "$" + (i + 1)).join(",")}, NOW()) RETURNING *`,
+        vals
+      );
+      rows = result.rows;
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally { client.release(); }
     res.json({ ok: true, record: mapRow(rows[0]) });
   } catch (error) {
     if (error.code === "23505") return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
@@ -509,19 +526,26 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
   const r = req.body?.record;
   if (!r || typeof r !== "object") return res.status(400).json({error:"Firma bilgileri gerekli."});
   const email = String(r.email || "").trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({error:"Geçerli bir e-posta adresi gerekli."});
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({error:"Geçerli bir e-posta adresi gerekli."});
+  const client = await pool.connect();
   try {
-    const {rows} = await pool.query(
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(71420519)");
+    const duplicate = await client.query("SELECT 1 FROM crm_contacts WHERE LOWER(BTRIM(email))=LOWER(BTRIM($1)) AND id<>$2 LIMIT 1", [email, req.params.id]);
+    if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."}); }
+    const {rows} = await client.query(
       `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, updated_at=NOW() WHERE id=$1 RETURNING *`,
       [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!r.isInSalesProcess,r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null]
     );
-    if (!rows.length) return res.status(404).json({error:"Firma kaydı bulunamadı."});
+    if (!rows.length) { await client.query("ROLLBACK"); return res.status(404).json({error:"Firma kaydı bulunamadı."}); }
+    await client.query("COMMIT");
     res.json({ok:true,record:mapRow(rows[0])});
   } catch(error) {
+    await client.query("ROLLBACK");
     if (error.code === "23505") return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."});
     console.error("PATCH contact",error);
     res.status(500).json({error:"Firma bilgileri güncellenemedi."});
-  }
+  } finally { client.release(); }
 });
 app.delete("/api/contacts/:id", requireAuth, async (req,res) => {
   try {
@@ -573,9 +597,16 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(71420519)");
     const inserted = [];
     for (let i=0; i<records.length; i+=250) {
-      const batch = records.slice(i,i+250).filter(r => r.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(r.email).trim()));
+      const seenInBatch = new Set();
+      const batch = records.slice(i,i+250).filter(r => {
+        const email = String(r?.email || "").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || seenInBatch.has(email)) return false;
+        seenInBatch.add(email);
+        return true;
+      });
       if (!batch.length) continue;
       // Update source attribution for existing contacts without overwriting CRM fields.
       const sourceValues = [];
@@ -610,7 +641,10 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
         return `(${vals.map((_,n)=>"$"+(offset+n+1)).join(",")},NOW())`;
       });
       const result = await client.query(
-        `INSERT INTO crm_contacts (${columns.join(",")},updated_at) VALUES ${tuples.join(",")} ON CONFLICT (email) DO NOTHING RETURNING *`,
+        `INSERT INTO crm_contacts (${columns.join(",")},updated_at)
+         SELECT v.*, NOW() FROM (VALUES ${tuples.join(",")}) AS v(${columns.join(",")})
+         WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=LOWER(BTRIM(v.email)))
+         RETURNING *`,
         values
       );
       inserted.push(...result.rows);
@@ -624,43 +658,8 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
   } finally { client.release(); }
 });
 
-app.put("/api/contacts", requireAuth, async (req, res) => {
-  if (!Array.isArray(req.body?.records)) return res.status(400).json({ error: "records dizisi gerekli." });
-  const records = req.body.records;
-  if (records.length > 100000) return res.status(413).json({ error: "Tek seferde en fazla 100.000 kayıt gönderilebilir." });
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query("DELETE FROM crm_contacts");
-    for (let i = 0; i < records.length; i += 250) {
-      const batch = records.slice(i, i + 250).filter(r => r.email && String(r.email).includes("@"));
-      if (!batch.length) continue;
-      const values = [];
-      const tuples = batch.map((r, rowIndex) => {
-        const vals = [
-          String(r.id ?? crypto.randomUUID()), String(r.email).trim().toLowerCase(),
-          r.company || "", r.phone || "", r.revenue || "", r.provider || "",
-          r.commission || "", r.website || "", r.partner || "",
-          r.status || "", !!r.isInSalesProcess, r.reason || "", r.notes || "",
-          r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || ""
-        ];
-        const offset = rowIndex * columns.length;
-        values.push(...vals);
-        return `(${vals.map((_, n) => "$" + (offset + n + 1)).join(",")}, NOW())`;
-      });
-      await client.query(
-        `INSERT INTO crm_contacts (${columns.join(",")}, updated_at) VALUES ${tuples.join(",")}`,
-        values
-      );
-    }
-    await client.query("COMMIT");
-    const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
-    res.json({ ok: true, count: rows.length, records: rows.map(mapRow) });
-  } catch (error) {
-    await client.query("ROLLBACK");
-    console.error("PUT /api/contacts", error);
-    res.status(500).json({ error: "Kayıtlar kaydedilemedi." });
-  } finally { client.release(); }
+app.put("/api/contacts", requireAuth, (_req, res) => {
+  res.status(405).json({error:"Toplu tablo değiştirme devre dışı. Firma kayıtlarını tekil işlemlerle yönetin."});
 });
 
 app.use(express.static(path.join(__dirname, "dist")));
