@@ -1,0 +1,53 @@
+name: TEST CRM Playwright
+
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-crm-playwright
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Kaynak kodunu al
+        uses: actions/checkout@v4
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bağımlılıkları yükle
+        run: npm install
+      - name: Playwright Chromium kur
+        run: npx playwright install --with-deps chromium
+      - name: TEST dağıtımının hazır olmasını bekle
+        env:
+          BASE_URL: https://sales-crm-test-test.up.railway.app
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent "$BASE_URL/api/health" >/tmp/health.json; then
+              if grep -q '"database":"connected"' /tmp/health.json; then cat /tmp/health.json; exit 0; fi
+            fi
+            sleep 5
+          done
+          echo "TEST CRM 5 dakika içinde sağlıklı duruma gelmedi."
+          exit 1
+      - name: Playwright testlerini çalıştır
+        env:
+          CI: true
+          BASE_URL: https://sales-crm-test-test.up.railway.app
+        run: npm run test:e2e
+      - name: Test raporunu sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
