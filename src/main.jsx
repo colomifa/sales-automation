@@ -48,6 +48,8 @@ function App() {
   const [importPreview, setImportPreview] = useState(null);
   const [deletePreview, setDeletePreview] = useState(null);
   const [deletePreviewLoading, setDeletePreviewLoading] = useState(false);
+  const [deleteSelectedIds, setDeleteSelectedIds] = useState([]);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const deleteListFileRef = useRef(null);
   const [sentImportPreview, setSentImportPreview] = useState(null);
   const [sentImportLoading, setSentImportLoading] = useState(false);
@@ -273,6 +275,7 @@ function App() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Eşleştirme başarısız.");
       setDeletePreview({ ...data, fileName: file.name, sourceRows: rows.length });
+      setDeleteSelectedIds([]);
       notify("CRM eşleştirmesi tamamlandı. Hiçbir firma silinmedi.");
     } catch (error) {
       notify(error.message || "Dosya kontrol edilemedi.");
@@ -280,6 +283,37 @@ function App() {
       setDeletePreviewLoading(false);
       if (deleteListFileRef.current) deleteListFileRef.current.value = "";
     }
+  };
+  const toggleDeleteGroup = (blank) => {
+    if (!deletePreview) return;
+    const groupIds = (deletePreview.matches || []).filter(row => blank ? !String(row.status || "").trim() : !!String(row.status || "").trim()).map(row => String(row.id));
+    setDeleteSelectedIds(current => {
+      const next = new Set(current);
+      const allSelected = groupIds.length > 0 && groupIds.every(id => next.has(id));
+      groupIds.forEach(id => allSelected ? next.delete(id) : next.add(id));
+      return [...next];
+    });
+  };
+  const toggleDeleteContact = (id) => setDeleteSelectedIds(current => current.includes(String(id)) ? current.filter(value => value !== String(id)) : [...current, String(id)]);
+  const deleteSelectedContacts = async () => {
+    if (!deleteSelectedIds.length || deleteBusy) return;
+    if (!window.confirm(deleteSelectedIds.length.toLocaleString("tr-TR") + " firma CRM'den kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
+    setDeleteBusy(true);
+    try {
+      const response = await fetch("/api/contacts/delete-selected", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ids:deleteSelectedIds,confirm:true}), signal:AbortSignal.timeout(120000)
+      });
+      const data = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(data.error || "Firmalar silinemedi.");
+      const refreshed = await fetch("/api/contacts",{cache:"no-store"});
+      if (!refreshed.ok) throw new Error("Silme tamamlandı ancak firma listesi yenilenemedi.");
+      setRecords(await refreshed.json());
+      setDeleteSelectedIds([]);
+      setDeletePreview(null);
+      notify(data.deleted.toLocaleString("tr-TR")+" firma CRM'den silindi.");
+    } catch(error) { notify(error.message || "Toplu silme başarısız."); }
+    finally { setDeleteBusy(false); }
   };
   const closeMailTest = () => { setMailTestOpen(false); setMailTestPassword(""); setMailTestResult(null); setMailDiagResult(null); };
   const diagnoseMailServer = async () => {
