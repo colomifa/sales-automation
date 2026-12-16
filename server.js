@@ -661,7 +661,7 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
           String(r.id ?? crypto.randomUUID()), String(r.email).trim().toLowerCase(),
           r.company || "", r.phone || "", r.revenue || "", r.provider || "",
           r.commission || "", r.website || "", r.partner || "", r.status || "",
-          !!r.isInSalesProcess, r.reason || "", r.notes || "", r.reminder || "",
+          !!String(r.status || "").trim(), r.reason || "", r.notes || "", r.reminder || "",
           r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null
         ];
         const offset = rowIndex * columns.length;
