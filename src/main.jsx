@@ -208,8 +208,22 @@ function App() {
     } catch (error) { setMailError(error.message || "E-posta açılamadı."); }
     finally { setMailDetailLoading(false); }
   };
+  const loadDashboardReminders = async () => {
+    try {
+      const [reminderResponse,summaryResponse]=await Promise.all([
+        fetch("/api/contacts/reminders",{cache:"no-store"}),
+        fetch("/api/dashboard/summary",{cache:"no-store"})
+      ]);
+      if(!reminderResponse.ok||!summaryResponse.ok) throw new Error("Hatırlatma verileri alınamadı.");
+      const [reminderData,summaryData]=await Promise.all([reminderResponse.json(),summaryResponse.json()]);
+      setReminderRecords(reminderData.reminders||[]);
+      setDashboardSummary(summaryData.summary||null);
+      setDashboardStatuses(summaryData.statuses||{});
+    } catch(error) { console.error("Dashboard reminder refresh:",error); }
+  };
   useEffect(() => {
     if (!authenticated) return;
+    if (activeTab === "overview" || activeTab === "reminders") loadDashboardReminders();
     if (activeTab === "inbox") {
       loadInbox(true);
     }
