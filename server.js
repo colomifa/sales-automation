@@ -642,7 +642,7 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
       const sourceTuples = batch.map((r, rowIndex) => {
         const offset = rowIndex * 2;
         sourceValues.push(String(r.email).trim().toLowerCase(), String(r.sourceList || "").trim());
-        return `(${offset + 1}, ${offset + 2})`;
+        return `($${offset + 1}, $${offset + 2})`;
       });
       await client.query(
         `UPDATE crm_contacts AS c
