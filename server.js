@@ -525,7 +525,7 @@ app.post("/api/contacts/delete-selected", requireAuth, async (req,res) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const result = await client.query("DELETE FROM crm_contacts WHERE id = ANY($1::text[]) RETURNING id", [ids]);
+    const result = await client.query("DELETE FROM crm_contacts WHERE id::text = ANY($1::text[]) RETURNING id", [ids]);
     await client.query("COMMIT");
     res.json({ok:true,deleted:result.rowCount});
   } catch(error) {
