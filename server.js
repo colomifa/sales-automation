@@ -513,7 +513,7 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
   const id = String(r?.id || crypto.randomUUID());
   const vals = [
     id, email, r.company || "", r.phone || "", r.revenue || "", r.provider || "",
-    r.commission || "", r.website || "", r.partner || "", r.status || "", !!r.isInSalesProcess,
+    r.commission || "", r.website || "", r.partner || "", r.status || "", !!String(r.status || "").trim(),
     r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null
   ];
   try {
@@ -555,7 +555,7 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
     if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."}); }
     const {rows} = await client.query(
       `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, updated_at=NOW() WHERE id=$1 RETURNING *`,
-      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!r.isInSalesProcess,r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null]
+      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null]
     );
     if (!rows.length) { await client.query("ROLLBACK"); return res.status(404).json({error:"Firma kaydı bulunamadı."}); }
     await client.query("COMMIT");
