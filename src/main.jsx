@@ -365,7 +365,12 @@ function App() {
     setSaveFormError("");
     setSavingForm(true);
     try {
+      const previousRecord = editing ? records.find(r => String(r.id) === String(editing)) : null;
       const cleanForm = { ...form, email, partner: String(form.partner || "").trim() };
+      if (previousRecord && String(previousRecord.reminder || "") !== String(cleanForm.reminder || "")) {
+        cleanForm.reminderCompleted = false;
+        cleanForm.reminderCompletedAt = null;
+      }
       if (editing) {
         const next = records.map(r => r.id === editing ? { ...r, ...cleanForm } : r);
         const response = await fetch("/api/contacts/" + encodeURIComponent(editing), {
@@ -374,7 +379,7 @@ function App() {
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Firma bilgileri kaydedilemedi.");
-        setRecords(next);
+        setRecords(records.map(r => String(r.id) === String(editing) ? (data.record || next.find(n => String(n.id) === String(editing))) : r));
       } else {
         cleanForm.isInSalesProcess = !!String(cleanForm.status || "").trim();
         const id = crypto.randomUUID();
