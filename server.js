@@ -26,7 +26,27 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
-app.use(express.json({ limit: "150mb" }));
+app.disable("x-powered-by");
+app.use((req,res,next)=>{
+  res.setHeader("X-Content-Type-Options","nosniff");
+  res.setHeader("Referrer-Policy","same-origin");
+  res.setHeader("X-Frame-Options","DENY");
+  res.setHeader("Permissions-Policy","camera=(), microphone=(), geolocation=()");
+  res.setHeader("Strict-Transport-Security","max-age=31536000; includeSubDomains");
+  if(req.path.startsWith("/api/")) res.setHeader("Cache-Control","no-store");
+  next();
+});
+app.use(express.json({ limit: "25mb", strict: true }));
+app.use((req,res,next)=>{
+  if(!["POST","PUT","PATCH","DELETE"].includes(req.method) || !req.path.startsWith("/api/")) return next();
+  const origin=req.get("origin");
+  if(origin){
+    try { if(new URL(origin).host!==req.get("host")) return res.status(403).json({error:"İstek kaynağı doğrulanamadı."}); }
+    catch { return res.status(403).json({error:"İstek kaynağı doğrulanamadı."}); }
+  }
+  if(req.get("sec-fetch-site")==="cross-site") return res.status(403).json({error:"Siteler arası istek engellendi."});
+  next();
+});
 
 const ADMIN_PASSWORD = process.env.CRM_ADMIN_PASSWORD;
 const sessions = new Map();
