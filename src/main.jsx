@@ -489,10 +489,6 @@ function App() {
         rows: XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: false })
       })).filter(s => s.rows.length);
       if (!allSheets.length) throw new Error("Dosyada okunabilir veri bulunamadı.");
-      const sentResponse = await fetch("/api/sent-emails");
-      if (!sentResponse.ok) throw new Error("Gönderilmiş e-posta havuzu alınamadı; liste güvenli şekilde karşılaştırılamadı.");
-      const sentData = await sentResponse.json();
-      const sentSet = new Set((sentData.emails || []).map(v => String(v).trim().toLowerCase()));
       const crmSet = new Set(records.map(r => String(r.email || "").trim().toLowerCase()).filter(Boolean));
       const crmSentStatusSet = new Set(records
         .filter(r => String(r.status || "").trim() === "Mail gönderildi")
@@ -548,7 +544,6 @@ function App() {
               imported.push({ id: crypto.randomUUID(), email, sourceList: file.name });
               continue;
             }
-            if (sentSet.has(email)) { existingInSentList++; continue; }
             const value = key => columns[key] >= 0 ? String(row[columns[key]] ?? "").trim() : "";
             const notes = [];
             if (value("notes")) notes.push(value("notes"));
