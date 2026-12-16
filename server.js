@@ -442,7 +442,7 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
       pool.query(`
         WITH input AS (SELECT UNNEST($1::text[]) AS email)
         SELECT LOWER(BTRIM(c.email)) AS email, COUNT(*)::int AS contact_count,
-               ARRAY_AGG(c.company ORDER BY c.updated_at DESC) FILTER (WHERE COALESCE(c.company,'')<>'') [1:3] AS companies
+               (ARRAY_AGG(c.company ORDER BY c.updated_at DESC) FILTER (WHERE COALESCE(c.company,'')<>''))[1:3] AS companies
         FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
         GROUP BY LOWER(BTRIM(c.email)) HAVING COUNT(*)>1
         ORDER BY COUNT(*) DESC LIMIT 100
