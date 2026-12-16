@@ -23,7 +23,10 @@ const pool = new Pool({
   ssl: process.env.DATABASE_URL.includes("railway.internal") ? false : { rejectUnauthorized: false },
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000
+  connectionTimeoutMillis: 10000,
+  statement_timeout: 120000,
+  query_timeout: 120000,
+  idle_in_transaction_session_timeout: 60000
 });
 
 app.disable("x-powered-by");
@@ -105,9 +108,9 @@ function requireAuth(req, res, next) {
 }
 
 async function initializeDatabase() {
-  // Cancel obsolete, stuck preview/schema queries left by earlier deployments.
+  // Terminate only obsolete preview/schema statements left by earlier deployments.
   const cleanup = await pool.query(`
-    SELECT pid, pg_cancel_backend(pid) AS cancelled
+    SELECT pid, pg_terminate_backend(pid) AS terminated
     FROM pg_stat_activity
     WHERE pid <> pg_backend_pid()
       AND state = 'active'
@@ -117,7 +120,7 @@ async function initializeDatabase() {
         OR query LIKE 'CREATE INDEX IF NOT EXISTS crm_contacts_email_idx%'
       )
   `);
-  if (cleanup.rowCount) console.log(`Cancelled ${cleanup.rowCount} obsolete database queries`);
+  if (cleanup.rowCount) console.log(`Terminated ${cleanup.rowCount} obsolete database sessions`);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS crm_contacts (
       id TEXT PRIMARY KEY,
