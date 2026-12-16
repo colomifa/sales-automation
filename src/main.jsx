@@ -595,26 +595,38 @@ function App() {
       return;
     }
     setImporting(true);
+    const createdRecords = [];
+    const { file, records: imported } = importPreview;
     try {
-      const { file, records: imported } = importPreview;
-      notify(imported.length.toLocaleString("tr-TR") + " yeni kayıt CRM'e aktarılıyor…");
-      const response = await fetch("/api/contacts/import", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ records: imported }), signal: AbortSignal.timeout(120000)
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Firmalar CRM'e aktarılamadı.");
-      const createdRecords = result.records || [];
-      const updated = [...createdRecords, ...records];
-      setRecords(updated);
+      const chunkSize = 500;
+      for (let offset = 0; offset < imported.length; offset += chunkSize) {
+        const chunk = imported.slice(offset, offset + chunkSize);
+        notify("Firma yükleniyor: " + Math.min(offset + chunk.length, imported.length).toLocaleString("tr-TR") + " / " + imported.length.toLocaleString("tr-TR"));
+        const response = await fetch("/api/contacts/import", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ records: chunk }), signal: AbortSignal.timeout(120000)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Firma listesi içe aktarılamadı.");
+        createdRecords.push(...(result.records || []));
+      }
+      setRecords(currentRecords => [...createdRecords, ...currentRecords.filter(r => !createdRecords.some(created => String(created.id) === String(r.id)))]);
       if (createdRecords.length) setSelected(createdRecords[0].id);
       const existed = importPreview.existingInCrm + importPreview.existingInSentList + importPreview.repeatedInFile + Math.max(0, imported.length - createdRecords.length);
-      await registerUploadedList(file, createdRecords.length, "Firma listesi");
+      let listHistorySaved = true;
+      try { await registerUploadedList(file, imported.length, "Firma listesi"); }
+      catch (historyError) { listHistorySaved = false; console.error("Upload list history save failed:", historyError); }
       setImportResult({ type: "Firma listesi", file: file.name, loaded: createdRecords.length, existed, invalid: importPreview.invalid });
       setImportPreview(null);
-      notify(createdRecords.length.toLocaleString("tr-TR") + " firma yüklendi. " + existed.toLocaleString("tr-TR") + " kayıt zaten vardı veya tekrarlıydı; " + importPreview.invalid + " geçersiz adres atlandı.");
+      notify(createdRecords.length.toLocaleString("tr-TR") + " firma yüklendi. " + existed.toLocaleString("tr-TR") + " kayıt zaten vardı veya tekrarlıydı; " + importPreview.invalid + " geçersiz adres atlandı." + (listHistorySaved ? "" : " Ancak dosya adı yükleme geçmişine kaydedilemedi."));
     } catch (error) {
-      notify(error?.message || "Firmalar CRM'e aktarılamadı.");
+      if (createdRecords.length) {
+        setRecords(currentRecords => [...createdRecords, ...currentRecords.filter(r => !createdRecords.some(created => String(created.id) === String(r.id)))]);
+        setImportResult({ type: "Firma listesi", file: file.name, loaded: createdRecords.length, existed: 0, invalid: importPreview.invalid });
+        notify("Yükleme kısmen tamamlandı: " + createdRecords.length.toLocaleString("tr-TR") + " firma kaydedildi. Kalan kayıtlar yüklenemedi. Aynı dosyayı tekrar yüklediğinde kayıtlı firmalar tekrarlanmaz.");
+      } else {
+        notify(error?.message || "Firmalar CRM'e aktarılamadı.");
+      }
     } finally {
       setImporting(false);
     }
