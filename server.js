@@ -441,6 +441,35 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
   }
 });
 
+app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
+  const r = req.body?.record;
+  if (!r || typeof r !== "object") return res.status(400).json({error:"Firma bilgileri gerekli."});
+  const email = String(r.email || "").trim().toLowerCase();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({error:"Geçerli bir e-posta adresi gerekli."});
+  try {
+    const {rows} = await pool.query(
+      `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, updated_at=NOW() WHERE id=$1 RETURNING *`,
+      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!r.isInSalesProcess,r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null]
+    );
+    if (!rows.length) return res.status(404).json({error:"Firma kaydı bulunamadı."});
+    res.json({ok:true,record:mapRow(rows[0])});
+  } catch(error) {
+    if (error.code === "23505") return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."});
+    console.error("PATCH contact",error);
+    res.status(500).json({error:"Firma bilgileri güncellenemedi."});
+  }
+});
+app.delete("/api/contacts/:id", requireAuth, async (req,res) => {
+  try {
+    const result = await pool.query("DELETE FROM crm_contacts WHERE id=$1", [req.params.id]);
+    if (!result.rowCount) return res.status(404).json({error:"Firma kaydı bulunamadı."});
+    res.json({ok:true});
+  } catch(error) {
+    console.error("DELETE contact",error);
+    res.status(500).json({error:"Firma silinemedi."});
+  }
+});
+
 app.patch("/api/contacts/:id/status", requireAuth, async (req,res) => {
   const status=String(req.body?.status ?? "").trim();
   const allowed=["","Toplu mail gönderildi","İletişime geçilecek","Mail gönderildi","Teklif iletildi","Listede var","Teklif reddedildi","Kabul etti","Aktif","Spam"];
