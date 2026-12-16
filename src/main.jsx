@@ -165,14 +165,13 @@ function App() {
     }
     setDetailReturnTab(null);
   };
-  const loadNotifications=async()=>{try{const r=await fetch("/api/notifications",{cache:"no-store"});const d=await r.json().catch(()=>({}));if(r.ok)setNotifications(d.notifications||[]);}catch{}};
-  const markNotificationRead=async item=>{await fetch("/api/notifications/"+encodeURIComponent(item.id)+"/read",{method:"POST"});setNotifications(xs=>xs.map(n=>n.id===item.id?{...n,read:true}:n));const email=extractEmailAddress(String(item.title||"")+" "+String(item.body||""));const rec=records.find(r=>String(r.id)===String(item.contactId))||records.find(r=>String(r.email||"").trim().toLowerCase()===email);if(rec)openContactCard(rec);else setNotificationOpen(false);};
-  const completeNotification=async item=>{const response=await fetch("/api/notifications/"+encodeURIComponent(item.id)+"/complete",{method:"POST"});if(!response.ok){notify("Hatırlatma tamamlandı olarak işaretlenemedi.");return;}setNotifications(xs=>xs.map(n=>n.id===item.id?{...n,completed:true,read:true}:n));};
+  const markNotificationRead=async item=>{openContactCard(item);setNotificationOpen(false);};
+  const completeNotification=async item=>{await toggleContactReminder(item,true);};
   const toggleContactReminder=async (record, completed)=>{const previous=records;const stamp=completed?new Date().toISOString():null;const next=previous.map(r=>String(r.id)===String(record.id)?{...r,reminderCompleted:completed,reminderCompletedAt:stamp}:r);setRecords(next);try{const response=await fetch("/api/contacts/"+encodeURIComponent(record.id)+"/reminder-completion",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({completed})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Hatırlatma güncellenemedi.");if(data.record)setRecords(xs=>xs.map(r=>String(r.id)===String(record.id)?{...r,...data.record}:r));}catch(error){setRecords(previous);notify(error.message||"Hatırlatma güncellenemedi.");}};
-  const unreadNotificationCount=notifications.filter(n=>!n.read&&!n.completed).length;
-  const todayNotifications=notifications.filter(n=>!n.completed);
   const todayDateKey = dateKey(new Date());
   const todayContactReminders = records.filter(r => r.reminder && !r.reminderCompleted && dateKey(r.reminder) === todayDateKey).sort((a,b) => String(a.reminder).localeCompare(String(b.reminder)));
+  const todayNotifications = [];
+  const unreadNotificationCount = todayContactReminders.length;
   const loadInbox = async (force = true) => {
     if (!force && mailInboxLoaded.current) return;
     if (mailInboxRequest.current) return mailInboxRequest.current;
@@ -209,7 +208,6 @@ function App() {
     } catch (error) { setMailError(error.message || "E-posta açılamadı."); }
     finally { setMailDetailLoading(false); }
   };
-  useEffect(()=>{if(!authenticated)return;loadNotifications();const t=setInterval(loadNotifications,30000);return()=>clearInterval(t);},[authenticated]);
   useEffect(() => {
     if (!authenticated) return;
     if (activeTab === "inbox" || activeTab === "overview") {
@@ -731,7 +729,7 @@ function App() {
       <nav className={mobileMenu?"main-nav show":"main-nav"}>{nav.map(n=><button key={n.id} className={activeTab===n.id?"nav-item active":"nav-item"} onClick={()=>{navigateTab(n.id);setMobileMenu(false);}}><n.icon size={17}/>{n.label}</button>)}</nav>
       <div className="top-actions"><button className="icon-btn" title="Ayarlar" onClick={()=>navigateTab("settings")}><Settings2 size={18}/></button><button className="icon-btn" title="Yardım"><CircleHelp size={18}/></button><button className="icon-btn notification" title="Bildirimler" onClick={()=>setNotificationOpen(v=>!v)}><Bell size={18}/>{unreadNotificationCount>0&&<i/>}{unreadNotificationCount>0&&<span className="notification-count">{unreadNotificationCount}</span>}</button><button className="avatar avatar-button" title="Çıkış yap" onClick={logout}>SA</button></div>
     </header>
-    {notificationOpen&&<div className="notification-popover"><div className="notification-popover-head"><b>Bugünün Bildirimleri</b><button className="icon-btn" onClick={()=>setNotificationOpen(false)}><X size={16}/></button></div>{todayNotifications.length?todayNotifications.map(n=><button className={"notification-popover-row"+(!n.read?" unread":"")} key={n.id} onClick={()=>markNotificationRead(n)}><b>{n.title}</b><span>{n.reminderAt.replace("T"," ")}</span></button>):<div className="notification-empty">Bugün için bildirim yok.</div>}</div>}
+    {notificationOpen&&<div className="notification-popover"><div className="notification-popover-head"><b>Bugünün Bildirimleri</b><button className="icon-btn" onClick={()=>setNotificationOpen(false)}><X size={16}/></button></div>{todayContactReminders.length?todayContactReminders.map(n=><button className="notification-popover-row" key={n.id} onClick={()=>markNotificationRead(n)}><b>{n.company||n.email}</b><span>{new Date(n.reminder).toLocaleString("tr-TR")} · {n.reminderType||"Takip"}</span></button>):<div className="notification-empty">Bugün için bildirim yok.</div>}</div>}
     <main className="main-content">
       <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA LİSTESİ":activeTab==="inbox"?"GELEN KUTUSU":activeTab==="emailTracking"?"E-POSTA TAKİBİ":activeTab==="reminders"?"HATIRLATMALAR":activeTab==="lists"?"YÜKLENEN LİSTELER":activeTab==="settings"?"AYARLAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma ara":activeTab==="inbox"?"Gelen Kutusu":activeTab==="emailTracking"?"E-posta takibi":activeTab==="reminders"?"Hatırlatmalar":activeTab==="lists"?"Yüklenen listeler":activeTab==="settings"?"Ayarlar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions">{activeTab==="contacts"&&<button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button>}</div></div>
       {activeTab==="overview" ? <section className="stats-grid overview-actions-grid">
