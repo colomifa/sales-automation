@@ -507,7 +507,7 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
 
 app.get("/api/contacts", requireAuth, async (_req, res) => {
   try {
-    const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
+    const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC");
     res.json(rows.map(mapRow));
   } catch (error) {
     console.error("GET /api/contacts", error);
