@@ -130,7 +130,7 @@ function App() {
       setAuthenticated(!!session.authenticated);
       if (session.authenticated) return fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => {
         if (!live) return;
-        setRecords(data); try { localStorage.setItem("sales-crm-records", JSON.stringify(data)); } catch {}
+        setRecords(data);
         setSelected(current => data.some(r => String(r.id) === String(current)) ? current : (data[0]?.id ?? null));
       });
     }).catch(() => { if (live) setAuthError("Sunucuya bağlanılamadı. Biraz sonra tekrar deneyin."); })
@@ -261,16 +261,25 @@ function App() {
   };
   const save = async (next) => {
     try {
-      const response = await fetch("/api/contacts", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ records: next })
+      const removed = records.filter(old => !next.some(item => String(item.id) === String(old.id)));
+      const changed = next.filter(item => {
+        const old = records.find(r => String(r.id) === String(item.id));
+        return old && JSON.stringify(old) !== JSON.stringify(item);
       });
+      let response;
+      if (removed.length === 1 && changed.length === 0) {
+        response = await fetch("/api/contacts/" + encodeURIComponent(removed[0].id), { method: "DELETE" });
+      } else if (changed.length === 1 && removed.length === 0) {
+        response = await fetch("/api/contacts/" + encodeURIComponent(changed[0].id), {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ record: changed[0] })
+        });
+      } else {
+        throw new Error("Birden fazla kaydı aynı anda güncelleme desteklenmiyor.");
+      }
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Kayıtlar sunucuya kaydedilemedi.");
-      const savedRecords = data.records || next;
-      setRecords(savedRecords);
-      try { localStorage.setItem("sales-crm-records", JSON.stringify(savedRecords)); } catch { /* DB remains the source of truth; large lists may exceed browser storage quota. */ }
+      if (!response.ok) throw new Error(data.error || "Firma kaydedilemedi.");
+      setRecords(next);
       return true;
     } catch (error) {
       notify(error?.message || "Sunucuya kaydedilemedi. Mevcut liste korunuyor.");
@@ -278,7 +287,14 @@ function App() {
     }
   };
   const searchIndex = useMemo(() => records.map(r => ({record:r, haystack:[r.email,r.company,r.phone].filter(Boolean).join(" ").toLocaleLowerCase("tr-TR")})), [records]);
-  const filtered = useMemo(() => { const term = query.trim().toLocaleLowerCase("tr-TR"); return records.filter(r => (statusFilter === "Tümü" || r.status === statusFilter) && (partnerFilter === "Tümü" || r.partner === partnerFilter) && (!term || [r.email,r.company,r.phone].join(" ").toLocaleLowerCase("tr-TR").includes(term))); }, [records, statusFilter, partnerFilter, query]);
+  const filtered = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase("tr-TR");
+    return searchIndex.filter(({record,haystack}) =>
+      (statusFilter === "Tümü" || record.status === statusFilter) &&
+      (partnerFilter === "Tümü" || record.partner === partnerFilter) &&
+      (!term || haystack.includes(term))
+    ).map(item => item.record);
+  }, [searchIndex, statusFilter, partnerFilter, query]);
   const visibleRecords = filtered.slice(0, visibleCount);
   const current = filtered.find(r => r.id === selected) || filtered[0] || null;
   const relatedIncomingEmails = current ? mailMessages.filter(message => extractEmailAddress(message.from) === String(current.email || "").trim().toLowerCase()).sort((a,b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()) : [];
@@ -353,8 +369,13 @@ function App() {
       const cleanForm = { ...form, email, partner: String(form.partner || "").trim() };
       if (editing) {
         const next = records.map(r => r.id === editing ? { ...r, ...cleanForm } : r);
-        const saved = await save(next);
-        if (!saved) return;
+        const response = await fetch("/api/contacts/" + encodeURIComponent(editing), {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ record: { ...cleanForm, id: editing } })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Firma bilgileri kaydedilemedi.");
+        setRecords(next);
       } else {
         cleanForm.isInSalesProcess = !!String(cleanForm.status || "").trim();
         const id = crypto.randomUUID();
@@ -369,7 +390,7 @@ function App() {
         const created = data.record;
         const updated = [created, ...records.filter(r => r.id !== created.id)];
         setRecords(updated);
-        try { localStorage.setItem("sales-crm-records", JSON.stringify(updated)); } catch {}
+
         setSelected(created.id);
         setQuery(email);
         setContactView(created.isInSalesProcess ? "sales" : "pool");
@@ -591,7 +612,7 @@ function App() {
       const response=await fetch("/api/sent-emails/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({emails,source:file.name}),signal:AbortSignal.timeout(120000)});
       const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Gönderim listesi işlenemedi.");
       const refreshed=await fetch("/api/contacts",{cache:"no-store"}); if(!refreshed.ok) throw new Error("Firma havuzu yenilenemedi.");
-      const updatedRecords=await refreshed.json(); setRecords(updatedRecords); try{localStorage.setItem("sales-crm-records",JSON.stringify(updatedRecords));}catch{}
+      const updatedRecords=await refreshed.json(); setRecords(updatedRecords);
       await registerUploadedList(file,emails.length,"Mail gönderildi listesi");
       setImportResult({type:"Mail gönderildi listesi",file:file.name,loaded:data.created||0,updated:data.marked||0,total:emails.length,existing:sentImportPreview.existingInCrm});
       setContactView("pool"); setStatusFilter("Tümü"); setQuery(""); setSentImportPreview(null);
