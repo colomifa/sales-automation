@@ -408,6 +408,70 @@ app.get("/api/contacts/diagnostics", requireAuth, async (_req, res) => {
   }
 });
 
+
+app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
+  const raw = Array.isArray(req.body?.emails) ? req.body.emails : [];
+  if (raw.length > 100000) return res.status(413).json({ error: "Tek seferde en fazla 100.000 e-posta kontrol edilebilir." });
+  const valid = value => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+  const emails = [...new Set(raw.map(value => String(value || "").trim().toLowerCase()).filter(valid))];
+  if (!emails.length) return res.status(400).json({ error: "Dosyada geçerli e-posta adresi bulunamadı." });
+  try {
+    const [summaryResult, statusResult, duplicateResult, missingResult] = await Promise.all([
+      pool.query(`
+        WITH input AS (SELECT UNNEST($1::text[]) AS email),
+        matched AS (
+          SELECT c.id, LOWER(BTRIM(c.email)) AS email, COALESCE(NULLIF(BTRIM(c.status),''),'Statüsüz') AS status,
+                 COALESCE(c.is_in_sales_process,FALSE) AS in_process
+          FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
+        )
+        SELECT (SELECT COUNT(*) FROM input)::int AS input_emails,
+               (SELECT COUNT(DISTINCT email) FROM matched)::int AS matched_emails,
+               (SELECT COUNT(*) FROM matched)::int AS matched_contacts,
+               (SELECT COUNT(*) FROM matched WHERE in_process)::int AS in_sales_process,
+               (SELECT COUNT(*) FROM input i WHERE NOT EXISTS (SELECT 1 FROM matched m WHERE m.email=i.email))::int AS not_found
+      `, [emails]),
+      pool.query(`
+        WITH input AS (SELECT UNNEST($1::text[]) AS email)
+        SELECT COALESCE(NULLIF(BTRIM(c.status),''),'Statüsüz') AS status,
+               COUNT(*)::int AS contact_count,
+               COUNT(DISTINCT LOWER(BTRIM(c.email)))::int AS email_count,
+               COUNT(*) FILTER (WHERE COALESCE(c.is_in_sales_process,FALSE))::int AS in_sales_process
+        FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
+        GROUP BY 1 ORDER BY contact_count DESC, status
+      `, [emails]),
+      pool.query(`
+        WITH input AS (SELECT UNNEST($1::text[]) AS email)
+        SELECT LOWER(BTRIM(c.email)) AS email, COUNT(*)::int AS contact_count,
+               ARRAY_AGG(c.company ORDER BY c.updated_at DESC) FILTER (WHERE COALESCE(c.company,'')<>'') [1:3] AS companies
+        FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
+        GROUP BY LOWER(BTRIM(c.email)) HAVING COUNT(*)>1
+        ORDER BY COUNT(*) DESC LIMIT 100
+      `, [emails]),
+      pool.query(`
+        WITH input AS (SELECT UNNEST($1::text[]) AS email)
+        SELECT i.email FROM input i
+        WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=i.email)
+        ORDER BY i.email LIMIT 100
+      `, [emails])
+    ]);
+    const s = summaryResult.rows[0] || {};
+    res.set("Cache-Control", "no-store");
+    res.json({
+      inputEmails: Number(s.input_emails || 0), matchedEmails: Number(s.matched_emails || 0),
+      matchedContacts: Number(s.matched_contacts || 0), inSalesProcess: Number(s.in_sales_process || 0),
+      notFound: Number(s.not_found || 0), duplicateEmailGroups: duplicateResult.rowCount,
+      duplicateEmails: duplicateResult.rows, statusBreakdown: statusResult.rows.map(row => ({
+        status: row.status, contactCount: Number(row.contact_count), emailCount: Number(row.email_count),
+        inSalesProcess: Number(row.in_sales_process)
+      })), notFoundExamples: missingResult.rows.map(row => row.email),
+      checkedAt: new Date().toISOString(), deletionPerformed: false
+    });
+  } catch (error) {
+    console.error("POST /api/contacts/delete-preview", error);
+    res.status(500).json({ error: "CRM kayıtlarıyla karşılaştırma yapılamadı." });
+  }
+});
+
 app.get("/api/contacts", requireAuth, async (_req, res) => {
   try {
     const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC, company ASC");
