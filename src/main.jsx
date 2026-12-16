@@ -253,7 +253,16 @@ function App() {
     finally { setMailComposeBusy(false); }
   };
   const loadUploadedLists = async () => { setListsLoading(true); try { const response=await fetch("/api/uploaded-lists"); const data=await response.json(); if(!response.ok) throw new Error(data.error||"Listeler alınamadı."); setUploadedLists(data.lists||[]); } catch(error){ notify(error.message||"Yüklenen listeler alınamadı."); } finally { setListsLoading(false); } };
-  const registerUploadedList = async (file, count, type) => { const response=await fetch("/api/uploaded-lists",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:file.name,personCount:count,listType:type}),signal:AbortSignal.timeout(30000)}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Liste geçmişi kaydedilemedi."); setUploadedLists(items=>[data.list,...items]); };
+  const registerUploadedList = async (file, count, type, emails) => {
+    const canonical=[...new Set((emails||[]).map(value=>String(value||"").trim().toLowerCase()).filter(Boolean))].sort().join("\\n");
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonical));
+    const contentHash=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+    const response=await fetch("/api/uploaded-lists",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:file.name,personCount:count,listType:type,contentHash}),signal:AbortSignal.timeout(30000)});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(data.error||"Liste geçmişi kaydedilemedi.");
+    await loadUploadedLists();
+    return data.list;
+  };
   const deleteUploadedList = async (id) => { if(!confirm("Bu yüklenen liste kaydı silinsin mi? Firma kayıtları etkilenmez.")) return; const response=await fetch("/api/uploaded-lists/"+encodeURIComponent(id),{method:"DELETE"}); const data=await response.json().catch(()=>({})); if(!response.ok) return notify(data.error||"Liste silinemedi."); setUploadedLists(items=>items.filter(item=>item.id!==id)); notify("Liste kaydı silindi. Firma kayıtları korunuyor."); };
 
   const previewDeleteList = async (file) => {
@@ -652,7 +661,7 @@ function App() {
       if (createdRecords.length) setSelected(createdRecords[0].id);
       const existed = importPreview.existingInCrm + importPreview.existingInSentList + importPreview.repeatedInFile + Math.max(0, imported.length - importPreview.existingInCrm - createdRecords.length);
       let listHistorySaved = true;
-      try { await registerUploadedList(file, imported.length, "Firma listesi"); }
+      try { await registerUploadedList(file, imported.length, "Firma listesi", imported.map(record=>record.email)); }
       catch (historyError) { listHistorySaved = false; console.error("Upload list history save failed:", historyError); }
       setImportResult({ type: "Firma listesi", file: file.name, loaded: createdRecords.length, existed, invalid: importPreview.invalid });
       setImportPreview(null);
@@ -714,7 +723,7 @@ function App() {
       const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.error||"Gönderim listesi işlenemedi.");
       const refreshed=await fetch("/api/contacts",{cache:"no-store"}); if(!refreshed.ok) throw new Error("Firma havuzu yenilenemedi.");
       const updatedRecords=await refreshed.json(); setRecords(updatedRecords);
-      await registerUploadedList(file,emails.length,"Mail gönderildi listesi");
+      await registerUploadedList(file,emails.length,"Mail gönderildi listesi",emails);
       setImportResult({type:"Mail gönderildi listesi",file:file.name,loaded:data.created||0,updated:data.marked||0,total:emails.length,existing:sentImportPreview.existingInCrm});
       setContactView("pool"); setStatusFilter("Tümü"); setQuery(""); setSentImportPreview(null);
       notify(emails.length.toLocaleString("tr-TR")+" e-posta işlendi. Yeni firma: "+(data.created||0).toLocaleString("tr-TR")+", CRM’de zaten bulunan: "+sentImportPreview.existingInCrm.toLocaleString("tr-TR")+". Mevcut statüler korundu; gönderim tarihleri güncellendi.");
