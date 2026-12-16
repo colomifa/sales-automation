@@ -445,71 +445,88 @@ app.get("/api/contacts/diagnostics", requireAuth, async (_req, res) => {
 app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
   const raw = Array.isArray(req.body?.emails) ? req.body.emails : [];
   if (raw.length > 100000) return res.status(413).json({ error: "Tek seferde en fazla 100.000 e-posta kontrol edilebilir." });
-  const valid = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  const valid = value => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
   const emails = [...new Set(raw.map(value => String(value || "").trim().toLowerCase()).filter(valid))];
   if (!emails.length) return res.status(400).json({ error: "Dosyada geçerli e-posta adresi bulunamadı." });
   try {
-    const [summaryResult, statusResult, duplicateResult, missingResult, matchedDetailsResult] = await Promise.all([
-      pool.query(`
-        WITH input AS (SELECT UNNEST($1::text[]) AS email),
-        matched AS (
-          SELECT c.id, LOWER(BTRIM(c.email)) AS email, COALESCE(NULLIF(BTRIM(c.status),''),'Statüsüz') AS status,
-                 COALESCE(c.is_in_sales_process,FALSE) AS in_process
-          FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
-        )
-        SELECT (SELECT COUNT(*) FROM input)::int AS input_emails,
-               (SELECT COUNT(DISTINCT email) FROM matched)::int AS matched_emails,
-               (SELECT COUNT(*) FROM matched)::int AS matched_contacts,
-               (SELECT COUNT(*) FROM matched WHERE in_process)::int AS in_sales_process,
-               (SELECT COUNT(*) FROM input i WHERE NOT EXISTS (SELECT 1 FROM matched m WHERE m.email=i.email))::int AS not_found
-      `, [emails]),
-      pool.query(`
-        WITH input AS (SELECT UNNEST($1::text[]) AS email)
-        SELECT COALESCE(NULLIF(BTRIM(c.status),''),'Statüsüz') AS status,
-               COUNT(*)::int AS contact_count,
-               COUNT(DISTINCT LOWER(BTRIM(c.email)))::int AS email_count,
-               COUNT(*) FILTER (WHERE COALESCE(c.is_in_sales_process,FALSE))::int AS in_sales_process
-        FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
-        GROUP BY 1 ORDER BY contact_count DESC, status
-      `, [emails]),
-      pool.query(`
-        WITH input AS (SELECT UNNEST($1::text[]) AS email)
-        SELECT LOWER(BTRIM(c.email)) AS email, COUNT(*)::int AS contact_count,
-               (ARRAY_AGG(c.company ORDER BY c.updated_at DESC) FILTER (WHERE COALESCE(c.company,'')<>''))[1:3] AS companies
-        FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
-        GROUP BY LOWER(BTRIM(c.email)) HAVING COUNT(*)>1
-        ORDER BY COUNT(*) DESC LIMIT 100
-      `, [emails]),
-      pool.query(`
-        WITH input AS (SELECT UNNEST($1::text[]) AS email)
-        SELECT i.email FROM input i
-        WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=i.email)
-        ORDER BY i.email LIMIT 100
-      `, [emails]),
-      pool.query(`
-        WITH input AS (SELECT UNNEST($1::text[]) AS email)
-        SELECT c.id, c.email, COALESCE(c.company,'') AS company,
+    // CRM tablosunu beş kez taramak yerine eşleşen kayıtları bir kez üretip
+    // özetleri, statü gruplarını ve örnekleri aynı sorguda hesapla.
+    const result = await pool.query(`
+      WITH input AS MATERIALIZED (
+        SELECT DISTINCT UNNEST($1::text[]) AS email
+      ),
+      matched AS MATERIALIZED (
+        SELECT c.id, LOWER(BTRIM(c.email)) AS email, COALESCE(c.email,'') AS original_email,
+               COALESCE(c.company,'') AS company,
                COALESCE(NULLIF(BTRIM(c.status),''),'') AS status,
-               COALESCE(c.is_in_sales_process,FALSE) AS in_sales_process
-        FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
-        ORDER BY CASE WHEN COALESCE(BTRIM(c.status),'')='' THEN 0 ELSE 1 END, c.company, c.email
+               COALESCE(c.is_in_sales_process,FALSE) AS in_sales_process,
+               c.updated_at
+        FROM crm_contacts c
+        JOIN input i ON LOWER(BTRIM(c.email)) = i.email
+      ),
+      summary AS (
+        SELECT (SELECT COUNT(*) FROM input)::int AS input_emails,
+               COUNT(DISTINCT email)::int AS matched_emails,
+               COUNT(*)::int AS matched_contacts,
+               COUNT(*) FILTER (WHERE in_sales_process)::int AS in_sales_process
+        FROM matched
+      ),
+      status_groups AS (
+        SELECT COALESCE(NULLIF(BTRIM(status),''),'Statüsüz') AS status,
+               COUNT(*)::int AS contact_count,
+               COUNT(DISTINCT email)::int AS email_count,
+               COUNT(*) FILTER (WHERE in_sales_process)::int AS in_sales_process
+        FROM matched GROUP BY 1
+      ),
+      duplicates AS (
+        SELECT email, COUNT(*)::int AS contact_count,
+               (ARRAY_AGG(company ORDER BY updated_at DESC) FILTER (WHERE company<>''))[1:3] AS companies
+        FROM matched GROUP BY email HAVING COUNT(*) > 1
+        ORDER BY COUNT(*) DESC LIMIT 100
+      ),
+      missing AS (
+        SELECT i.email FROM input i
+        WHERE NOT EXISTS (SELECT 1 FROM matched m WHERE m.email=i.email)
+        ORDER BY i.email LIMIT 100
+      ),
+      details AS (
+        SELECT id, email, company, status, in_sales_process
+        FROM matched
+        ORDER BY CASE WHEN status='' THEN 0 ELSE 1 END, company, email
         LIMIT 100000
-      `, [emails])
-    ]);
-    const s = summaryResult.rows[0] || {};
+      )
+      SELECT
+        (SELECT row_to_json(summary) FROM summary) AS summary,
+        COALESCE((SELECT json_agg(row_to_json(status_groups) ORDER BY contact_count DESC, status) FROM status_groups),'[]'::json) AS status_breakdown,
+        COALESCE((SELECT json_agg(row_to_json(duplicates)) FROM duplicates),'[]'::json) AS duplicate_emails,
+        COALESCE((SELECT json_agg(email) FROM missing),'[]'::json) AS not_found_examples,
+        COALESCE((SELECT json_agg(json_build_object(
+          'id',id,'email',original_email,'company',company,'status',status,
+          'in_sales_process',in_sales_process
+        )) FROM details),'[]'::json) AS matches
+    `, [emails]);
+    const row = result.rows[0] || {};
+    const s = row.summary || {};
     res.set("Cache-Control", "no-store");
     res.json({
-      inputEmails: Number(s.input_emails || 0), matchedEmails: Number(s.matched_emails || 0),
-      matchedContacts: Number(s.matched_contacts || 0), inSalesProcess: Number(s.in_sales_process || 0),
-      notFound: Number(s.not_found || 0), duplicateEmailGroups: duplicateResult.rowCount,
-      duplicateEmails: duplicateResult.rows, matches: matchedDetailsResult.rows.map(row => ({
-        id: row.id, email: row.email, company: row.company, status: row.status,
-        inSalesProcess: row.in_sales_process
-      })), statusBreakdown: statusResult.rows.map(row => ({
-        status: row.status, contactCount: Number(row.contact_count), emailCount: Number(row.email_count),
-        inSalesProcess: Number(row.in_sales_process)
-      })), notFoundExamples: missingResult.rows.map(row => row.email),
-      checkedAt: new Date().toISOString(), deletionPerformed: false
+      inputEmails: Number(s.input_emails || 0),
+      matchedEmails: Number(s.matched_emails || 0),
+      matchedContacts: Number(s.matched_contacts || 0),
+      inSalesProcess: Number(s.in_sales_process || 0),
+      notFound: Math.max(0, emails.length - Number(s.matched_emails || 0)),
+      duplicateEmailGroups: (row.duplicate_emails || []).length,
+      duplicateEmails: row.duplicate_emails || [],
+      matches: (row.matches || []).map(item => ({
+        id: item.id, email: item.email, company: item.company, status: item.status,
+        inSalesProcess: item.in_sales_process
+      })),
+      statusBreakdown: (row.status_breakdown || []).map(item => ({
+        status: item.status, contactCount: Number(item.contact_count),
+        emailCount: Number(item.email_count), inSalesProcess: Number(item.in_sales_process)
+      })),
+      notFoundExamples: row.not_found_examples || [],
+      checkedAt: new Date().toISOString(),
+      deletionPerformed: false
     });
   } catch (error) {
     console.error("POST /api/contacts/delete-preview", error);
