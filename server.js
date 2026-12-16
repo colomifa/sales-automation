@@ -696,7 +696,10 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
       });
       const result = await client.query(
         `INSERT INTO crm_contacts (${columns.join(",")},updated_at)
-         SELECT v.*, NOW() FROM (VALUES ${tuples.join(",")}) AS v(${columns.join(",")})
+         SELECT v.id, v.email, v.company, v.phone, v.revenue, v.provider, v.commission, v.website, v.partner, v.status,
+                v.is_in_sales_process::boolean, v.reason, v.notes, v.reminder, v.reminder_type, v.reminder_completed::boolean,
+                NULLIF(v.reminder_completed_at, '')::timestamptz, v.source_list, NULLIF(v.mail_sent_at, '')::timestamptz, NOW()
+         FROM (VALUES ${tuples.join(",")}) AS v(${columns.join(",")})
          WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=LOWER(BTRIM(v.email)))
          RETURNING *`,
         values
