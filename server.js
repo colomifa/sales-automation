@@ -505,6 +505,31 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
   }
 });
 
+app.get("/api/dashboard/summary", requireAuth, async (_req,res) => {
+  res.set("Cache-Control","no-store");
+  try {
+    const {rows}=await pool.query(`
+      SELECT COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE COALESCE(BTRIM(status),'')='')::int AS pool,
+        COUNT(*) FILTER (WHERE COALESCE(is_in_sales_process,FALSE))::int AS in_sales,
+        COUNT(*) FILTER (WHERE status='Teklif iletildi')::int AS offered,
+        COUNT(*) FILTER (WHERE status='Aktif')::int AS active,
+        COUNT(*) FILTER (WHERE COALESCE(BTRIM(reminder),'')<>'')::int AS reminders,
+        COUNT(*) FILTER (WHERE status='Toplu mail gönderildi')::int AS bulk_sent
+      FROM crm_contacts
+    `);
+    const {rows:statusRows}=await pool.query("SELECT status,COUNT(*)::int AS count FROM crm_contacts GROUP BY status");
+    res.json({summary:rows[0]||{},statuses:Object.fromEntries(statusRows.map(r=>[r.status||"",r.count]))});
+  } catch(error) { console.error("GET dashboard summary",error); res.status(500).json({error:"Genel bakış özeti alınamadı."}); }
+});
+app.get("/api/contacts/reminders", requireAuth, async (_req,res) => {
+  res.set("Cache-Control","no-store");
+  try {
+    const {rows}=await pool.query("SELECT id,email,company,reminder,reminder_type,reminder_completed,reminder_completed_at FROM crm_contacts WHERE COALESCE(BTRIM(reminder),'')<>'' ORDER BY reminder ASC");
+    res.json({reminders:rows.map(r=>({id:r.id,email:r.email,company:r.company,reminder:r.reminder,reminderType:r.reminder_type,reminderCompleted:!!r.reminder_completed,reminderCompletedAt:r.reminder_completed_at}))});
+  } catch(error) { console.error("GET contact reminders",error); res.status(500).json({error:"Hatırlatmalar alınamadı."}); }
+});
+
 app.get("/api/contacts", requireAuth, async (_req, res) => {
   try {
     const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC");
