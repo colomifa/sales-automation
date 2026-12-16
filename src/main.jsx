@@ -207,7 +207,7 @@ function App() {
   };
   useEffect(() => {
     if (!authenticated) return;
-    if (activeTab === "inbox" || activeTab === "overview") {
+    if (activeTab === "inbox") {
       loadInbox(true);
     }
     if (activeTab === "lists") loadUploadedLists();
