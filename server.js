@@ -577,6 +577,25 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
     for (let i=0; i<records.length; i+=250) {
       const batch = records.slice(i,i+250).filter(r => r.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(r.email).trim()));
       if (!batch.length) continue;
+      // Update source attribution for existing contacts without overwriting CRM fields.
+      const sourceValues = [];
+      const sourceTuples = batch.map((r, rowIndex) => {
+        const offset = rowIndex * 2;
+        sourceValues.push(String(r.email).trim().toLowerCase(), String(r.sourceList || "").trim());
+        return `(${offset + 1}, ${offset + 2})`;
+      });
+      await client.query(
+        `UPDATE crm_contacts AS c
+         SET source_list = CASE
+           WHEN BTRIM(COALESCE(c.source_list, '')) = '' THEN v.source_list
+           WHEN v.source_list = ANY(string_to_array(c.source_list, ' | ')) THEN c.source_list
+           ELSE c.source_list || ' | ' || v.source_list
+         END, updated_at = NOW()
+         FROM (VALUES ${sourceTuples.join(",")}) AS v(email, source_list)
+         WHERE LOWER(BTRIM(c.email)) = LOWER(BTRIM(v.email))
+           AND BTRIM(COALESCE(v.source_list, '')) <> ''`,
+        sourceValues
+      );
       const values = [];
       const tuples = batch.map((r,rowIndex) => {
         const vals = [
