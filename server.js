@@ -692,7 +692,7 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
         ];
         const offset = rowIndex * columns.length;
         values.push(...vals);
-        return `(${vals.map((_,n)=>"$"+(offset+n+1)).join(",")},NOW())`;
+        return `(${vals.map((_,n)=>"$"+(offset+n+1)).join(",")})`;
       });
       const result = await client.query(
         `INSERT INTO crm_contacts (${columns.join(",")},updated_at)
