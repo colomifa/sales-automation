@@ -469,7 +469,7 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
                COALESCE(c.is_in_sales_process,FALSE) AS in_sales_process,
                c.updated_at
         FROM crm_contacts c
-        JOIN input i ON LOWER(c.email) = i.email
+        JOIN input i ON LOWER(BTRIM(c.email)) = i.email
       ),
       summary AS (
         SELECT (SELECT COUNT(*) FROM input)::int AS input_emails,
@@ -497,9 +497,9 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
         ORDER BY i.email LIMIT 100
       ),
       details AS (
-        SELECT id, email, company, status, in_sales_process
+        SELECT id, original_email, company, status, in_sales_process
         FROM matched
-        ORDER BY CASE WHEN status='' THEN 0 ELSE 1 END, company, email
+        ORDER BY CASE WHEN status='' THEN 0 ELSE 1 END, company, original_email
         LIMIT 100000
       )
       SELECT
