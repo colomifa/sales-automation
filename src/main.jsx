@@ -133,7 +133,7 @@ function App() {
     fetch("/api/auth/session").then(r => r.json()).then(session => {
       if (!live) return;
       setAuthenticated(!!session.authenticated);
-      if (session.authenticated) { Promise.all([fetch("/api/dashboard/summary",{cache:"no-store"}),fetch("/api/contacts/reminders",{cache:"no-store"})]).then(async ([a,b])=>{if(!a.ok||!b.ok)throw new Error("dashboard preload failed");const [summaryData,reminderData]=await Promise.all([a.json(),b.json()]);if(!live)return;setDashboardSummary(summaryData.summary||null);setDashboardStatuses(summaryData.statuses||{});setReminderRecords(reminderData.reminders||[]);}).catch(()=>{}); return fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => {
+      if (session.authenticated) { Promise.all([fetch("/api/dashboard/summary",{cache:"no-store"}),fetch("/api/contacts/reminders",{cache:"no-store"})]).then(async ([a,b])=>{if(!a.ok||!b.ok)throw new Error("dashboard preload failed");const [summaryData,reminderData]=await Promise.all([a.json(),b.json()]);if(!live)return;setDashboardSummary(summaryData.summary||null);setDashboardStatuses(summaryData.statuses||{});setReminderRecords(reminderData.reminders||[]);}).catch(()=>{}); fetch("/api/contacts").then(r => { if (!r.ok) throw new Error("load failed"); return r.json(); }).then(data => {
         if (!live) return;
         setRecords(data);
         setSelected(current => data.some(r => String(r.id) === String(current)) ? current : (data[0]?.id ?? null));
