@@ -135,11 +135,6 @@ async function initializeDatabase() {
   await pool.query("CREATE TABLE IF NOT EXISTS crm_uploaded_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, person_count INTEGER NOT NULL DEFAULT 0, list_type TEXT NOT NULL DEFAULT 'Firma listesi', uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_sent_emails (email TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT '', first_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_sent_emails_email_idx ON crm_sent_emails (LOWER(email))");
-  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS is_in_sales_process BOOLEAN NOT NULL DEFAULT FALSE");
-  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed BOOLEAN NOT NULL DEFAULT FALSE");
-  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS reminder_completed_at TIMESTAMPTZ");
-  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS source_list TEXT NOT NULL DEFAULT ''");
-  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS mail_sent_at TIMESTAMPTZ");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_idx ON crm_contacts (LOWER(email))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
 }
@@ -462,7 +457,7 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
                COALESCE(c.is_in_sales_process,FALSE) AS in_sales_process,
                c.updated_at
         FROM crm_contacts c
-        JOIN input i ON LOWER(BTRIM(c.email)) = i.email
+        JOIN input i ON LOWER(c.email) = i.email
       ),
       summary AS (
         SELECT (SELECT COUNT(*) FROM input)::int AS input_emails,
