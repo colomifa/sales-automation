@@ -821,11 +821,32 @@ function App() {
   {deletePreview&&<div style={{marginTop:14}}>
     <b>Önizleme · {deletePreview.fileName}</b>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,marginTop:10}}>
-      {[["Dosyadaki benzersiz e-posta",deletePreview.inputEmails],["CRM'de eşleşen e-posta",deletePreview.matchedEmails],["Eşleşen CRM firma kaydı",deletePreview.matchedContacts],["Satış sürecindeki kayıt",deletePreview.inSalesProcess],["CRM'de bulunamayan",deletePreview.notFound],["Mükerrer e-posta grubu",deletePreview.duplicateEmailGroups]].map(([label,value])=><div className="stat-card" key={label} style={{padding:12}}><small>{label}</small><strong style={{display:"block",fontSize:22,marginTop:6}}>{Number(value).toLocaleString("tr-TR")}</strong></div>)}
+      {[["Dosyadaki benzersiz e-posta",deletePreview.inputEmails],["CRM'de eşleşen e-posta",deletePreview.matchedEmails],["Eşleşen CRM firma kaydı",deletePreview.matchedContacts],["CRM'de bulunamayan",deletePreview.notFound]].map(([label,value])=><div className="stat-card" key={label} style={{padding:12}}><small>{label}</small><strong style={{display:"block",fontSize:22,marginTop:6}}>{Number(value).toLocaleString("tr-TR")}</strong></div>)}
     </div>
-    <div style={{marginTop:12}}><b>Statü dağılımı</b>{deletePreview.statusBreakdown.map(row=><div className="reminder-row" key={row.status}><div className="reminder-copy"><b>{row.status}</b><span>{row.emailCount.toLocaleString("tr-TR")} benzersiz e-posta · {row.inSalesProcess.toLocaleString("tr-TR")} satış sürecinde</span></div><strong>{row.contactCount.toLocaleString("tr-TR")} kayıt</strong></div>)}</div>
-    {deletePreview.duplicateEmails?.length>0&&<div style={{marginTop:12}}><b>Mükerrer CRM e-postaları (ilk 100)</b>{deletePreview.duplicateEmails.slice(0,20).map(row=><div className="reminder-row" key={row.email}><div className="reminder-copy"><b>{row.email}</b><span>{(row.companies||[]).join(" · ")}</span></div><strong>{row.contact_count} kayıt</strong></div>)}</div>}
-    <small style={{display:"block",marginTop:12}}>Kontrol zamanı: {new Date(deletePreview.checkedAt).toLocaleString("tr-TR")} · Bu rapor silme işlemi yapmaz.</small>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginTop:14}}>
+      <button className="btn btn-secondary btn-small" onClick={()=>toggleDeleteGroup(true)}>Tüm statüsü boş olanları seç</button>
+      <button className="btn btn-secondary btn-small" onClick={()=>toggleDeleteGroup(false)}>Diğer statüleri seç</button>
+      <button className="btn btn-secondary btn-small" onClick={()=>setDeleteSelectedIds([])}>Seçimi temizle</button>
+      <strong style={{marginLeft:"auto"}}>{deleteSelectedIds.length.toLocaleString("tr-TR")} firma seçildi</strong>
+    </div>
+    <div style={{marginTop:12,border:"1px solid var(--border)",borderRadius:10,overflow:"hidden"}}>
+      <div style={{padding:10,background:"var(--surface-muted)",fontWeight:700}}>Statüsü boş olanlar · {(deletePreview.matches||[]).filter(row=>!String(row.status||"").trim()).length.toLocaleString("tr-TR")}</div>
+      {(deletePreview.matches||[]).filter(row=>!String(row.status||"").trim()).map(row=><label key={row.id} className="reminder-row" style={{padding:"9px 12px",cursor:"pointer"}}>
+        <input type="checkbox" checked={deleteSelectedIds.includes(String(row.id))} onChange={()=>toggleDeleteContact(row.id)}/>
+        <div className="reminder-copy"><b>{row.company||"Firma adı yok"}</b><span>{row.email}</span></div><strong>Statüsü boş</strong>
+      </label>)}
+      <div style={{padding:10,background:"var(--surface-muted)",fontWeight:700,borderTop:"1px solid var(--border)"}}>Diğer statüler · {(deletePreview.matches||[]).filter(row=>!!String(row.status||"").trim()).length.toLocaleString("tr-TR")}</div>
+      {(deletePreview.matches||[]).filter(row=>!!String(row.status||"").trim()).map(row=><label key={row.id} className="reminder-row" style={{padding:"9px 12px",cursor:"pointer"}}>
+        <input type="checkbox" checked={deleteSelectedIds.includes(String(row.id))} onChange={()=>toggleDeleteContact(row.id)}/>
+        <div className="reminder-copy"><b>{row.company||"Firma adı yok"}</b><span>{row.email}</span></div><strong>{row.status}</strong>
+      </label>)}
+      {!(deletePreview.matches||[]).length&&<div className="empty-state">Dosyadaki e-postalarla eşleşen CRM firması bulunamadı.</div>}
+    </div>
+    <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop:12}}>
+      <button className="btn btn-danger" disabled={!deleteSelectedIds.length||deleteBusy} onClick={deleteSelectedContacts}><Trash2 size={15}/>{deleteBusy?"Siliniyor…":"Seçilen "+deleteSelectedIds.length.toLocaleString("tr-TR")+" firmayı sil"}</button>
+      <small>Yalnızca seçtiğin CRM kayıtları silinir. Dosyada olup CRM'de bulunmayan adresler etkilenmez.</small>
+    </div>
+    <small style={{display:"block",marginTop:12}}>Kontrol zamanı: {new Date(deletePreview.checkedAt).toLocaleString("tr-TR")} · Silme işlemi yalnızca sen onayladıktan sonra yapılır.</small>
   </div>}
 </div>{poolDiagnostics&&<div className="mail-server-note" style={{marginBottom:16}}><b>Firma havuzu kontrolü · {new Date(poolDiagnostics.checkedAt).toLocaleString("tr-TR")}</b><span>Toplam kayıt: {poolDiagnostics.total.toLocaleString("tr-TR")} · Firma havuzu: {poolDiagnostics.firmPool.toLocaleString("tr-TR")}</span><span>Statüsü boş: {poolDiagnostics.blankStatus.toLocaleString("tr-TR")} · Geçerli e-postalı, statüsü boş: {poolDiagnostics.validUnsent.toLocaleString("tr-TR")}</span><span>Geçersiz e-posta: {poolDiagnostics.invalidEmail.toLocaleString("tr-TR")} · Tekrarlı e-posta satırı: {poolDiagnostics.duplicateEmailRows.toLocaleString("tr-TR")}</span></div>}{importResult&&<div className="mail-server-note" style={{marginBottom:16}}><b>Son yükleme sonucu · {importResult.file}</b><span>{importResult.type==="Firma listesi" ? (importResult.loaded+" firma yüklendi · "+importResult.existed+" firma zaten vardı · "+importResult.invalid+" geçersiz adres atlandı") : (importResult.total+" e-posta işlendi · "+importResult.loaded+" yeni firma eklendi · "+(importResult.existing||0)+" CRM’de zaten vardı · "+importResult.updated+" mevcut firma güncellendi")}</span></div>}{listsLoading?<div className="empty-state">Listeler yükleniyor…</div>:uploadedLists.length?uploadedLists.map(item=><div className="reminder-row" key={item.id}><div className="reminder-icon"><FileSpreadsheet size={18}/></div><div className="reminder-copy"><b>{item.name}</b><span>{item.listType} · {Number(item.personCount).toLocaleString("tr-TR")} kişi</span></div><strong>{new Date(item.uploadedAt).toLocaleString("tr-TR",{dateStyle:"medium",timeStyle:"short"})}</strong><button className="btn btn-secondary btn-small" onClick={()=>deleteUploadedList(item.id)}><Trash2 size={15}/> Sil</button></div>):<div className="empty-state"><FileSpreadsheet size={28}/><b>Henüz yüklenen liste yok</b><span>Firma listeleri ve mail gönderildi listeleri burada saklanır.</span></div>}</section> : activeTab==="inbox" ? <section className="inbox-workspace">
         <div className="inbox-list-panel">
