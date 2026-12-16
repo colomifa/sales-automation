@@ -449,7 +449,7 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
   const emails = [...new Set(raw.map(value => String(value || "").trim().toLowerCase()).filter(valid))];
   if (!emails.length) return res.status(400).json({ error: "Dosyada geçerli e-posta adresi bulunamadı." });
   try {
-    const [summaryResult, statusResult, duplicateResult, missingResult] = await Promise.all([
+    const [summaryResult, statusResult, duplicateResult, missingResult, matchedDetailsResult] = await Promise.all([
       pool.query(`
         WITH input AS (SELECT UNNEST($1::text[]) AS email),
         matched AS (
@@ -485,6 +485,15 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
         SELECT i.email FROM input i
         WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=i.email)
         ORDER BY i.email LIMIT 100
+      `, [emails]),
+      pool.query(`
+        WITH input AS (SELECT UNNEST($1::text[]) AS email)
+        SELECT c.id, c.email, COALESCE(c.company,'') AS company,
+               COALESCE(NULLIF(BTRIM(c.status),''),'') AS status,
+               COALESCE(c.is_in_sales_process,FALSE) AS in_sales_process
+        FROM crm_contacts c JOIN input i ON LOWER(BTRIM(c.email))=i.email
+        ORDER BY CASE WHEN COALESCE(BTRIM(c.status),'')='' THEN 0 ELSE 1 END, c.company, c.email
+        LIMIT 100000
       `, [emails])
     ]);
     const s = summaryResult.rows[0] || {};
@@ -493,7 +502,10 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
       inputEmails: Number(s.input_emails || 0), matchedEmails: Number(s.matched_emails || 0),
       matchedContacts: Number(s.matched_contacts || 0), inSalesProcess: Number(s.in_sales_process || 0),
       notFound: Number(s.not_found || 0), duplicateEmailGroups: duplicateResult.rowCount,
-      duplicateEmails: duplicateResult.rows, statusBreakdown: statusResult.rows.map(row => ({
+      duplicateEmails: duplicateResult.rows, matches: matchedDetailsResult.rows.map(row => ({
+        id: row.id, email: row.email, company: row.company, status: row.status,
+        inSalesProcess: row.in_sales_process
+      })), statusBreakdown: statusResult.rows.map(row => ({
         status: row.status, contactCount: Number(row.contact_count), emailCount: Number(row.email_count),
         inSalesProcess: Number(row.in_sales_process)
       })), notFoundExamples: missingResult.rows.map(row => row.email),
@@ -503,6 +515,24 @@ app.post("/api/contacts/delete-preview", requireAuth, async (req, res) => {
     console.error("POST /api/contacts/delete-preview", error);
     res.status(500).json({ error: "CRM kayıtlarıyla karşılaştırma yapılamadı." });
   }
+});
+
+app.post("/api/contacts/delete-selected", requireAuth, async (req,res) => {
+  const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(v => String(v)).filter(Boolean))];
+  if (req.body?.confirm !== true) return res.status(400).json({error:"Silme onayı gerekli."});
+  if (!ids.length) return res.status(400).json({error:"Silinecek firma seçilmedi."});
+  if (ids.length > 100000) return res.status(413).json({error:"Tek seferde en fazla 100.000 firma silinebilir."});
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query("DELETE FROM crm_contacts WHERE id = ANY($1::text[]) RETURNING id", [ids]);
+    await client.query("COMMIT");
+    res.json({ok:true,deleted:result.rowCount});
+  } catch(error) {
+    await client.query("ROLLBACK");
+    console.error("POST /api/contacts/delete-selected",error);
+    res.status(500).json({error:"Seçilen firmalar silinemedi."});
+  } finally { client.release(); }
 });
 
 app.get("/api/dashboard/summary", requireAuth, async (_req,res) => {
