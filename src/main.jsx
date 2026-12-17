@@ -789,12 +789,12 @@ function App() {
         return;
       }
       const cols=[
-        ["Firma adı","company"],["E-posta","email"],["Telefon","phone"],["Yıllık ciro","revenue"],
+        ["Firma adı","company"],["E-posta","email"],["Statü","status"],["Telefon","phone"],["Yıllık ciro","revenue"],
         ["Ödeme kuruluşu","provider"],["Komisyon oranı","commission"],["Web sitesi","website"],
         ["İş ortağı","partner"],["Eklendiği liste","sourceList"]
       ];
       const escapeCsv = value => '"'+String(value ?? "").replace(/"/g,'""').replace(/[\r\n]+/g," ")+'"';
-      const csv=[cols.map(([label])=>escapeCsv(label)).join(";"),...unsent.map(r=>cols.map(([,key])=>escapeCsv(r[key])).join(";"))].join("\r\n");
+      const csv=[cols.map(([label])=>escapeCsv(label)).join(";"),...unsent.map(r=>cols.map(([,key])=>escapeCsv(key==="status" ? "Mail gönderilmedi" : r[key])).join(";"))].join("\r\n");
       const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
       const a=document.createElement("a"); a.href=url; a.download="mail-gonderilmeyen-firmalar.csv"; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
       notify("Güncel firma havuzundan "+unsent.length.toLocaleString("tr-TR")+" boş statülü firma indirildi.");
