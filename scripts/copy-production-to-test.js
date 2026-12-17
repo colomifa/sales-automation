@@ -7,19 +7,28 @@ const targetUrl = process.env.DATABASE_URL;
 if (!sourceUrl || !targetUrl) throw new Error("SOURCE_DATABASE_URL and DATABASE_URL are required");
 
 function safeHost(label, raw) {
-  try { console.log(label + " host=" + new URL(raw).hostname + " port=" + (new URL(raw).port || "default")); }
+  try { const u = new URL(raw); console.log(label + " host=" + u.hostname + " port=" + (u.port || "default")); }
   catch { console.log(label + " URL format invalid"); }
 }
 safeHost("SOURCE", sourceUrl);
 safeHost("TARGET", targetUrl);
 
-const makeClient = (url, name) => new Client({
-  connectionString: url,
-  ssl: url.includes("railway.internal") ? false : { rejectUnauthorized: false },
-  application_name: name,
-  connectionTimeoutMillis: 15000,
-  statement_timeout: 300000,
-});
+// pg-connection-string interprets sslmode=require as certificate verification in
+// this runtime. Remove URL SSL parameters and configure TLS explicitly instead.
+const makeClient = (rawUrl, name) => {
+  const parsed = new URL(rawUrl);
+  const useInternalNetwork = parsed.hostname.endsWith(".railway.internal");
+  parsed.searchParams.delete("sslmode");
+  parsed.searchParams.delete("uselibpqcompat");
+  parsed.searchParams.delete("ssl");
+  return new Client({
+    connectionString: parsed.toString(),
+    ssl: useInternalNetwork ? false : { rejectUnauthorized: false },
+    application_name: name,
+    connectionTimeoutMillis: 15000,
+    statement_timeout: 300000,
+  });
+};
 const source = makeClient(sourceUrl, "crm-test-copy-source-readonly");
 const target = makeClient(targetUrl, "crm-test-copy-target");
 const tables = ["crm_contacts", "crm_sent_emails", "crm_email_activities", "crm_uploaded_lists"];
