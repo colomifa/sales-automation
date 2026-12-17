@@ -60,7 +60,7 @@ try {
       targetCols[table] = new Set(r.rows.map(x => x.column_name));
       if (!r.rows.length) throw new Error("Target table missing: " + table);
     }
-    await target.query("TRUNCATE TABLE " + tables.map(t => "public." + quote(t)).join(", ") + " RESTART IDENTITY CASCADE");
+    // Production contains legitimate duplicate list names under the TEST-only normalized unique index.\n    // Drop that TEST-only index inside this transaction so the snapshot remains faithful.\n    await target.query("DROP INDEX IF EXISTS public.crm_uploaded_lists_name_type_uidx");\n    await target.query("TRUNCATE TABLE " + tables.map(t => "public." + quote(t)).join(", ") + " RESTART IDENTITY CASCADE");
 
     const imported = {};
     for (const table of tables) {
