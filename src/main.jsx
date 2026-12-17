@@ -71,6 +71,7 @@ function App() {
   const [form, setForm] = useState({});
   const [toast, setToast] = useState("");
   const [importing, setImporting] = useState(false);
+  const [poolDownloadLoading, setPoolDownloadLoading] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
   const [saveFormError, setSaveFormError] = useState("");
   const [visibleCount, setVisibleCount] = useState(() => readSavedUi().visibleCount || 10);
@@ -730,6 +731,24 @@ function App() {
     } catch(error){notify(error?.message||"Gönderilen mail listesi yüklenemedi.");} finally{setImporting(false);}
   };
   const exportCsv = () => { const cols=["email","company","phone","revenue","provider","commission","website","partner","status","reason","notes"]; const csv=[cols.join(";"),...records.map(r=>cols.map(c=>'"'+String(r[c]||"").replaceAll('"','""')+'"').join(";"))].join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"})); a.download="crm-firmalar.csv"; a.click(); URL.revokeObjectURL(a.href); };
+  const exportAllPool = async () => {
+    if (poolDownloadLoading) return;
+    setPoolDownloadLoading(true);
+    try {
+      const response = await fetch("/api/contacts", { cache: "no-store" });
+      const data = await response.json().catch(() => []);
+      if (!response.ok || !Array.isArray(data)) throw new Error(data?.error || "Firma havuzu alınamadı.");
+      if (!data.length) { notify("İndirilecek firma kaydı bulunamadı."); return; }
+      const cols = ["company","email","phone","revenue","provider","commission","website","partner","status","reason","notes","sourceList","mailSentAt","reminder","reminderType"];
+      const headers = ["Firma","E-posta","Telefon","Yıllık ciro","Ödeme kuruluşu","Komisyon oranı","Web sitesi","İş ortağı","Statü","Ret nedeni","Notlar","Kaynak liste","Mail gönderilme tarihi","Hatırlatma","Hatırlatma türü"];
+      const escape = value => '"' + String(value ?? "").replaceAll('"','""') + '"';
+      const csv = [headers.map(escape).join(";"), ...data.map(row => cols.map(col => escape(col === "mailSentAt" && row[col] ? new Date(row[col]).toLocaleString("tr-TR") : row[col] || "")).join(";"))].join("\n");
+      const blobUrl = URL.createObjectURL(new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a"); link.href = blobUrl; link.download = "tum-firma-havuzu.csv"; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(blobUrl);
+      notify(data.length.toLocaleString("tr-TR") + " firma kaydı indirildi.");
+    } catch (error) { notify(error.message || "Firma havuzu indirilemedi."); }
+    finally { setPoolDownloadLoading(false); }
+  };
   const exportStatusContacts = () => {
     const selected=records.filter(r=>String(r.status||"").trim()!=="");
     if(!selected.length){notify("Dışa aktarılacak statülü firma bulunamadı.");return;}
@@ -805,7 +824,7 @@ function App() {
     </header>
     {notificationOpen&&<div className="notification-popover"><div className="notification-popover-head"><b>Bugünün Bildirimleri</b><button className="icon-btn" onClick={()=>setNotificationOpen(false)}><X size={16}/></button></div>{todayContactReminders.length?todayContactReminders.map(n=><button className="notification-popover-row" key={n.id} onClick={()=>markNotificationRead(n)}><b>{n.company||n.email}</b><span>{new Date(n.reminder).toLocaleString("tr-TR")} · {n.reminderType||"Takip"}</span></button>):<div className="notification-empty">Bugün için bildirim yok.</div>}</div>}
     <main className="main-content">
-      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA LİSTESİ":activeTab==="inbox"?"GELEN KUTUSU":activeTab==="emailTracking"?"E-POSTA TAKİBİ":activeTab==="reminders"?"HATIRLATMALAR":activeTab==="lists"?"YÜKLENEN LİSTELER":activeTab==="settings"?"AYARLAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma ara":activeTab==="inbox"?"Gelen Kutusu":activeTab==="emailTracking"?"E-posta takibi":activeTab==="reminders"?"Hatırlatmalar":activeTab==="lists"?"Yüklenen listeler":activeTab==="settings"?"Ayarlar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions">{activeTab==="contacts"&&<button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button>}</div></div>
+      <div className="page-heading"><div><div className="eyebrow">SATIŞ YÖNETİMİ <span>/</span> {activeTab==="contacts"?"FİRMA LİSTESİ":activeTab==="inbox"?"GELEN KUTUSU":activeTab==="emailTracking"?"E-POSTA TAKİBİ":activeTab==="reminders"?"HATIRLATMALAR":activeTab==="lists"?"YÜKLENEN LİSTELER":activeTab==="settings"?"AYARLAR":"GENEL BAKIŞ"}</div><h1>{activeTab==="contacts"?"Firma ara":activeTab==="inbox"?"Gelen Kutusu":activeTab==="emailTracking"?"E-posta takibi":activeTab==="reminders"?"Hatırlatmalar":activeTab==="lists"?"Yüklenen listeler":activeTab==="settings"?"Ayarlar":"Genel Bakış"}</h1><p>Satış fırsatlarını ve firma ilişkilerini tek yerden yönetin.</p></div><div className="heading-actions">{activeTab==="contacts"&&<><button className="btn btn-secondary" onClick={exportAllPool} disabled={poolDownloadLoading}><Download size={16}/>{poolDownloadLoading?"Havuz hazırlanıyor…":"Tüm havuzu indir"}</button><button className="btn btn-primary" onClick={openNew}><Plus size={17}/> Yeni kayıt</button></>}</div></div>
       {activeTab==="overview" ? <section className="stats-grid overview-actions-grid">
         <form className="stat-card overview-action-card overview-search-card" onSubmit={e=>{e.preventDefault();const term=query.trim().toLocaleLowerCase("tr-TR");if(!term){notify("Aramak için firma adı, e-posta veya telefon girin.");return;}const matches=searchIndex.filter(item=>item.haystack.includes(term)).map(item=>item.record);if(!matches.length){setSearchMatches([]);setShowSearchResults(false);notify("Eşleşen firma bulunamadı.");}else if(matches.length===1){setShowSearchResults(false);openContactCard(matches[0]);}else{setSearchMatches(matches);setShowSearchResults(true);}}}>
           <div className="stat-top"><span>Firma ara</span><span className="stat-icon violet"><Search size={17}/></span></div>
