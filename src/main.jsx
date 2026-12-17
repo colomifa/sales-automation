@@ -743,7 +743,7 @@ function App() {
       const headers = ["Firma","E-posta","Telefon","Yıllık ciro","Ödeme kuruluşu","Komisyon oranı","Web sitesi","İş ortağı","Statü","Ret nedeni","Notlar","Kaynak liste","Mail gönderilme tarihi","Hatırlatma","Hatırlatma türü"];
       const escape = value => '"' + String(value ?? "").replaceAll('"','""') + '"';
       const csv = [headers.map(escape).join(";"), ...data.map(row => cols.map(col => escape(col === "mailSentAt" && row[col] ? new Date(row[col]).toLocaleString("tr-TR") : row[col] || "")).join(";"))].join("\n");
-      const blobUrl = URL.createObjectURL(new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+      const blobUrl = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
       const link = document.createElement("a"); link.href = blobUrl; link.download = "tum-firma-havuzu.csv"; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(blobUrl);
       notify(data.length.toLocaleString("tr-TR") + " firma kaydı indirildi.");
     } catch (error) { notify(error.message || "Firma havuzu indirilemedi."); }
