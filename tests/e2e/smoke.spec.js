@@ -31,3 +31,18 @@ test("API yanıtlarında güvenlik başlıkları bulunur", async ({ request }) =
   expect(response.headers()["x-frame-options"]).toBe("DENY");
   expect(response.headers()["cache-control"]).toBe("no-store");
 });
+
+
+test("Oturum olmadan liste ve veri değiştirme uç noktaları engellenir", async ({ request }) => {
+  const checks = [
+    () => request.post("/api/contacts/import", { data: { records: [] } }),
+    () => request.post("/api/sent-emails/preview", { data: { emails: ["test@example.com"] } }),
+    () => request.post("/api/sent-emails/import", { data: { emails: ["test@example.com"] } }),
+    () => request.get("/api/sent-emails"),
+    () => request.get("/api/uploaded-lists")
+  ];
+  for (const run of checks) {
+    const response = await run();
+    expect(response.status()).toBe(401);
+  }
+});
