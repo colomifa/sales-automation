@@ -146,8 +146,25 @@ async function initializeDatabase() {
     )
   `);
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS mail_sent_at TIMESTAMPTZ");
+  // Functional indexes keep normalized email matching fast across imports and CRM lookups.
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_normalized_idx ON crm_contacts (LOWER(BTRIM(email)))");
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_reminder_idx ON crm_contacts (reminder) WHERE BTRIM(COALESCE(reminder, '')) <> ''");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_email_activities (id TEXT PRIMARY KEY, contact_id TEXT, email TEXT NOT NULL, type TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '', source_uid TEXT UNIQUE, occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_uploaded_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, person_count INTEGER NOT NULL DEFAULT 0, list_type TEXT NOT NULL DEFAULT 'Firma listesi', uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("ALTER TABLE crm_uploaded_lists ADD COLUMN IF NOT EXISTS content_hash TEXT");
+  // Collapse legacy duplicate history rows by normalized filename and type; CRM contacts are untouched.
+  await pool.query(`WITH ranked AS (
+    SELECT id, ROW_NUMBER() OVER (
+      PARTITION BY LOWER(BTRIM(name)), list_type
+      ORDER BY uploaded_at DESC, id DESC
+    ) AS rn
+    FROM crm_uploaded_lists
+  )
+  DELETE FROM crm_uploaded_lists l USING ranked r
+  WHERE l.id = r.id AND r.rn > 1`);
+  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS crm_uploaded_lists_name_type_uidx ON crm_uploaded_lists (LOWER(BTRIM(name)), list_type)");
+  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS crm_uploaded_lists_content_hash_type_uidx ON crm_uploaded_lists (content_hash, list_type) WHERE content_hash IS NOT NULL AND content_hash <> ''");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_sent_emails (email TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT '', first_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
 }
 
@@ -341,7 +358,7 @@ app.post("/api/sent-emails/preview", requireAuth, async (req,res) => {
   const emails=[...new Set(input.map(v=>String(v||"").trim().toLowerCase()).filter(v=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))];
   if(!emails.length) return res.status(400).json({error:"Geçerli e-posta adresi bulunamadı."});
   try {
-    const {rows}=await pool.query("WITH input AS (SELECT DISTINCT UNNEST($1::text[]) AS email) SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(c.email)=i.email))::int AS existing_in_crm, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_sent_emails s WHERE LOWER(s.email)=i.email))::int AS previously_sent FROM input i",[emails]);
+    const {rows}=await pool.query("WITH input AS (SELECT DISTINCT UNNEST($1::text[]) AS email) SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=i.email))::int AS existing_in_crm, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM crm_sent_emails s WHERE LOWER(s.email)=i.email))::int AS previously_sent FROM input i",[emails]);
     const r=rows[0];
     res.json({total:Number(r.total),existingInCrm:Number(r.existing_in_crm),previouslySent:Number(r.previously_sent),newToCrm:Math.max(0,Number(r.total)-Number(r.existing_in_crm))});
   } catch(error) { console.error("POST sent list preview",error); res.status(500).json({error:"Liste CRM ile karşılaştırılamadı."}); }
@@ -364,7 +381,7 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
     for(let i=0;i<emails.length;i+=500) {
       const batch=emails.slice(i,i+500);
       const updated=await client.query(
-        "UPDATE crm_contacts SET status=CASE WHEN COALESCE(BTRIM(status),'')='' THEN 'Mail gönderildi' ELSE status END, mail_sent_at=NOW(), updated_at=NOW() WHERE LOWER(BTRIM(email))=ANY($1::text[])",
+        "UPDATE crm_contacts SET status='Mail gönderildi', mail_sent_at=NOW(), updated_at=NOW() WHERE COALESCE(BTRIM(status),'')='' AND LOWER(BTRIM(email))=ANY($1::text[])",
         [batch]
       );
       marked += updated.rowCount || 0;
@@ -392,7 +409,49 @@ app.post("/api/sent-emails/import", requireAuth, async (req,res) => {
   finally { client.release(); }
 });
 app.get("/api/uploaded-lists", requireAuth, async (_req,res) => { try { const {rows}=await pool.query("SELECT id,name,person_count,list_type,uploaded_at FROM crm_uploaded_lists ORDER BY uploaded_at DESC"); res.json({lists:rows.map(r=>({id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}))}); } catch(error) { console.error("GET uploaded lists",error); res.status(500).json({error:"Yüklenen listeler alınamadı."}); } });
-app.post("/api/uploaded-lists", requireAuth, async (req,res) => { const name=String(req.body?.name||"").trim().slice(0,255); const count=Number(req.body?.personCount); const type=String(req.body?.listType||"Firma listesi").slice(0,80); if(!name||!Number.isInteger(count)||count<0) return res.status(400).json({error:"Liste adı ve kişi sayısı gerekli."}); try { const id=crypto.randomUUID(); const {rows}=await pool.query("INSERT INTO crm_uploaded_lists(id,name,person_count,list_type) VALUES($1,$2,$3,$4) RETURNING id,name,person_count,list_type,uploaded_at",[id,name,count,type]); const r=rows[0]; res.json({list:{id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at}}); } catch(error) { console.error("POST uploaded lists",error); res.status(500).json({error:"Liste geçmişi kaydedilemedi."}); } });
+app.post("/api/uploaded-lists", requireAuth, async (req,res) => {
+  const name=String(req.body?.name||"").trim().slice(0,255);
+  const count=Number(req.body?.personCount);
+  const type=String(req.body?.listType||"Firma listesi").slice(0,80);
+  const contentHash=String(req.body?.contentHash||"").trim().toLowerCase();
+  if(!name||!Number.isInteger(count)||count<0) return res.status(400).json({error:"Liste adı ve kişi sayısı gerekli."});
+  if(contentHash && !/^[a-f0-9]{64}$/.test(contentHash)) return res.status(400).json({error:"Liste içerik doğrulaması geçersiz."});
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(71420520)");
+    let existing=null;
+    if(contentHash) {
+      const found=await client.query("SELECT id FROM crm_uploaded_lists WHERE content_hash=$1 AND list_type=$2 LIMIT 1 FOR UPDATE",[contentHash,type]);
+      existing=found.rows[0]||null;
+    }
+    if(!existing) {
+      const found=await client.query("SELECT id FROM crm_uploaded_lists WHERE LOWER(BTRIM(name))=LOWER(BTRIM($1)) AND list_type=$2 ORDER BY uploaded_at DESC LIMIT 1 FOR UPDATE",[name,type]);
+      existing=found.rows[0]||null;
+    }
+    let rows;
+    if(existing) {
+      const result=await client.query(
+        "UPDATE crm_uploaded_lists SET name=$2,person_count=$3,content_hash=COALESCE(NULLIF($4,''),content_hash),uploaded_at=NOW() WHERE id=$1 RETURNING id,name,person_count,list_type,uploaded_at",
+        [existing.id,name,count,contentHash]
+      );
+      rows=result.rows;
+    } else {
+      const result=await client.query(
+        "INSERT INTO crm_uploaded_lists(id,name,person_count,list_type,content_hash) VALUES($1,$2,$3,$4,NULLIF($5,'')) RETURNING id,name,person_count,list_type,uploaded_at",
+        [crypto.randomUUID(),name,count,type,contentHash]
+      );
+      rows=result.rows;
+    }
+    await client.query("COMMIT");
+    const r=rows[0];
+    res.json({list:{id:r.id,name:r.name,personCount:r.person_count,listType:r.list_type,uploadedAt:r.uploaded_at},updated:!!existing});
+  } catch(error) {
+    await client.query("ROLLBACK");
+    console.error("POST uploaded lists",error);
+    res.status(500).json({error:"Liste geçmişi kaydedilemedi."});
+  } finally { client.release(); }
+});
 app.delete("/api/uploaded-lists/:id", requireAuth, async (req,res) => { try { const result=await pool.query("DELETE FROM crm_uploaded_lists WHERE id=$1",[String(req.params.id)]); if(!result.rowCount) return res.status(404).json({error:"Liste bulunamadı."}); res.json({ok:true}); } catch(error) { console.error("DELETE uploaded list",error); res.status(500).json({error:"Liste silinemedi."}); } });
 
 app.post("/api/contacts/clear-sent-status", requireAuth, async (req, res) => {
