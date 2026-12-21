@@ -146,6 +146,10 @@ async function initializeDatabase() {
     )
   `);
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS mail_sent_at TIMESTAMPTZ");
+  // Functional indexes keep normalized email matching fast across imports and CRM lookups.
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_normalized_idx ON crm_contacts (LOWER(BTRIM(email)))");
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_reminder_idx ON crm_contacts (reminder) WHERE BTRIM(COALESCE(reminder, '')) <> ''");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_email_activities (id TEXT PRIMARY KEY, contact_id TEXT, email TEXT NOT NULL, type TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '', source_uid TEXT UNIQUE, occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS crm_uploaded_lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, person_count INTEGER NOT NULL DEFAULT 0, list_type TEXT NOT NULL DEFAULT 'Firma listesi', uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("ALTER TABLE crm_uploaded_lists ADD COLUMN IF NOT EXISTS content_hash TEXT");
