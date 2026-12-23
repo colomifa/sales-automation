@@ -760,6 +760,16 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
   if (!r || typeof r !== "object") return res.status(400).json({error:"Firma bilgileri gerekli."});
   const email = String(r.email || "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({error:"Geçerli bir e-posta adresi gerekli."});
+  const rawRejectionDate = r.rejectionMailDate == null ? "" : String(r.rejectionMailDate).trim();
+  let rejectionMailDate = null;
+  if (rawRejectionDate) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawRejectionDate)) rejectionMailDate = rawRejectionDate;
+    else {
+      const parsedDate = new Date(rawRejectionDate);
+      if (!Number.isNaN(parsedDate.getTime())) rejectionMailDate = parsedDate.toISOString().slice(0,10);
+      else return res.status(400).json({error:"Geçersiz red mail tarihi."});
+    }
+  }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -768,7 +778,7 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
     if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."}); }
     const {rows} = await client.query(
       `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, rejection_mail_date=$20, nkolay_member_no=CASE WHEN BTRIM(COALESCE($21,''))<>'' THEN BTRIM($21) ELSE nkolay_member_no END, payout_rate=CASE WHEN BTRIM(COALESCE($22,''))<>'' THEN BTRIM($22) ELSE payout_rate END, updated_at=NOW() WHERE id=$1 RETURNING *`,
-      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null,r.rejectionMailDate||null,r.nkolayMemberNo||"",r.payoutRate||""]
+      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null,rejectionMailDate,r.nkolayMemberNo||"",r.payoutRate||""]
     );
     if (!rows.length) { await client.query("ROLLBACK"); return res.status(404).json({error:"Firma kaydı bulunamadı."}); }
     await client.query("COMMIT");
