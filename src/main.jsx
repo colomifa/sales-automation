@@ -903,8 +903,13 @@ function App() {
       const response = await fetch("/api/auth/login", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({password:loginPassword}) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Giriş yapılamadı.");
-      setAuthenticated(true); setLoginPassword("");
-      const list = await fetch("/api/contacts").then(r=>r.json());
+      const listResponse = await fetch("/api/contacts", { cache: "no-store" });
+      const list = await listResponse.json().catch(() => ({}));
+      if (!listResponse.ok || !Array.isArray(list)) throw new Error(list.error || "Firma listesi yüklenemedi.");
+      setRecords(list);
+      setSelected(current => list.some(r => String(r.id) === String(current)) ? current : (list[0]?.id ?? null));
+      setAuthenticated(true);
+      setLoginPassword("");
     } catch (error) { setAuthError(error.message || "Giriş başarısız."); }
   };
   const logout = async () => { await fetch("/api/auth/logout",{method:"POST"}); setAuthenticated(false); setRecords([]); };
