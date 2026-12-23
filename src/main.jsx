@@ -469,14 +469,30 @@ function App() {
         cleanForm.reminderCompletedAt = null;
       }
       if (editing) {
-        const next = records.map(r => r.id === editing ? { ...r, ...cleanForm } : r);
-        const response = await fetch("/api/contacts/" + encodeURIComponent(editing), {
+        let targetId = editing;
+        let currentRecords = records;
+        let response = await fetch("/api/contacts/" + encodeURIComponent(targetId), {
           method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ record: { ...cleanForm, id: editing } })
+          body: JSON.stringify({ record: { ...cleanForm, id: targetId } })
         });
-        const data = await response.json().catch(() => ({}));
+        let data = await response.json().catch(() => ({}));
+        if (response.status === 404) {
+          const refreshed = await fetch("/api/contacts", { cache: "no-store" });
+          if (!refreshed.ok) throw new Error("Firma kaydı sunucuda bulunamadı. Firma listesi yenilenemedi; sayfayı yenileyip tekrar deneyin.");
+          currentRecords = await refreshed.json();
+          setRecords(currentRecords);
+          const matchingRecord = currentRecords.find(r => String(r.email || "").trim().toLowerCase() === email);
+          if (!matchingRecord) throw new Error("Bu firma kaydı CRM veritabanında bulunamadı. Bilgileriniz kaybolmasın diye yeni kayıt oluşturmadım; firma listesini yenileyip kontrol edin.");
+          targetId = matchingRecord.id;
+          setEditing(targetId);
+          response = await fetch("/api/contacts/" + encodeURIComponent(targetId), {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ record: { ...cleanForm, id: targetId } })
+          });
+          data = await response.json().catch(() => ({}));
+        }
         if (!response.ok) throw new Error(data.error || "Firma bilgileri kaydedilemedi.");
-        setRecords(records.map(r => String(r.id) === String(editing) ? (data.record || next.find(n => String(n.id) === String(editing))) : r));
+        setRecords(currentRecords.map(r => String(r.id) === String(targetId) ? data.record : r));
       } else {
         cleanForm.isInSalesProcess = !!String(cleanForm.status || "").trim();
         const id = crypto.randomUUID();
