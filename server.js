@@ -147,6 +147,12 @@ async function initializeDatabase() {
   `);
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS mail_sent_at TIMESTAMPTZ");
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS rejection_mail_date DATE");
+  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS nkolay_member_no TEXT NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS payout_rate TEXT NOT NULL DEFAULT ''");
+  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS crm_contacts_nkolay_member_no_uidx ON crm_contacts (BTRIM(nkolay_member_no)) WHERE BTRIM(COALESCE(nkolay_member_no, '')) <> ''");
+  await pool.query("CREATE TABLE IF NOT EXISTS crm_turnover_uploads (id TEXT PRIMARY KEY, file_name TEXT NOT NULL, period_start DATE NOT NULL, period_end DATE NOT NULL, uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), row_count INTEGER NOT NULL DEFAULT 0)");
+  await pool.query("CREATE TABLE IF NOT EXISTS crm_turnover_entries (id BIGSERIAL PRIMARY KEY, upload_id TEXT NOT NULL REFERENCES crm_turnover_uploads(id) ON DELETE CASCADE, member_no TEXT NOT NULL, amount NUMERIC(18,2) NOT NULL, transaction_count BIGINT NOT NULL DEFAULT 0, UNIQUE(upload_id, member_no))");
+  await pool.query("CREATE INDEX IF NOT EXISTS crm_turnover_entries_member_idx ON crm_turnover_entries (member_no)");
   // Functional indexes keep normalized email matching fast across imports and CRM lookups.
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_normalized_idx ON crm_contacts (LOWER(BTRIM(email)))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
@@ -169,14 +175,14 @@ async function initializeDatabase() {
   await pool.query("CREATE TABLE IF NOT EXISTS crm_sent_emails (email TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT '', first_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
 }
 
-const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type","reminder_completed","reminder_completed_at","source_list","mail_sent_at"];
+const columns = ["id","email","company","phone","revenue","provider","commission","website","partner","status","is_in_sales_process","reason","notes","reminder","reminder_type","reminder_completed","reminder_completed_at","source_list","mail_sent_at","nkolay_member_no","payout_rate"];
 function mapRow(row) {
   return {
     id: row.id, email: row.email, company: row.company, phone: row.phone,
     revenue: row.revenue, provider: row.provider, commission: row.commission,
     website: row.website, partner: row.partner, status: row.status,
     isInSalesProcess: !!row.is_in_sales_process,
-    reason: row.reason, rejectionMailDate: row.rejection_mail_date ? String(row.rejection_mail_date).slice(0,10) : "", notes: row.notes, reminder: row.reminder,
+    reason: row.reason, rejectionMailDate: row.rejection_mail_date ? String(row.rejection_mail_date).slice(0,10) : "", notes: row.notes, reminder: row.reminder, nkolayMemberNo: row.nkolay_member_no || "", payoutRate: row.payout_rate || "",
     reminderType: row.reminder_type, reminderCompleted: !!row.reminder_completed,
     reminderCompletedAt: row.reminder_completed_at, sourceList: row.source_list || "", mailSentAt: row.mail_sent_at
   };
@@ -644,6 +650,65 @@ app.get("/api/contacts/reminders", requireAuth, async (_req,res) => {
   } catch(error) { console.error("GET contact reminders",error); res.status(500).json({error:"Hatırlatmalar alınamadı."}); }
 });
 
+app.get("/api/turnover", requireAuth, async (_req,res) => {
+  try {
+    const {rows:uploads}=await pool.query("SELECT id,file_name,period_start,period_end,uploaded_at,row_count FROM crm_turnover_uploads ORDER BY uploaded_at DESC LIMIT 20");
+    const latest=uploads[0]||null;
+    const {rows}=await pool.query("SELECT c.id AS contact_id,c.company,c.website,c.nkolay_member_no,c.payout_rate,COALESCE(SUM(e.amount),0)::text AS amount,COALESCE(SUM(e.transaction_count),0)::bigint AS transaction_count FROM crm_contacts c LEFT JOIN crm_turnover_entries e ON BTRIM(c.nkolay_member_no)=BTRIM(e.member_no) AND e.upload_id=$1 WHERE BTRIM(COALESCE(c.nkolay_member_no,''))<>'' GROUP BY c.id,c.company,c.website,c.nkolay_member_no,c.payout_rate ORDER BY COALESCE(SUM(e.amount),0) DESC,c.company ASC",[latest?.id||null]);
+    res.json({uploads,entries:rows.map(r=>({contactId:r.contact_id,company:r.company,website:r.website,memberNo:r.nkolay_member_no,amount:Number(r.amount),transactionCount:Number(r.transaction_count),payoutRate:Number(String(r.payout_rate||"").replace(",","."))||0}))});
+  } catch(error) { console.error("GET turnover",error); res.status(500).json({error:"Ciro raporu alınamadı."}); }
+});
+app.post("/api/turnover/match-check", requireAuth, async (req,res) => {
+  const entries=Array.isArray(req.body?.entries)?req.body.entries:[];
+  if(!entries.length||entries.length>20000) return res.status(400).json({error:"Kontrol edilecek ciro satırı bulunamadı veya sınırı aşıyor."});
+  const memberNos=[...new Set(entries.map(item=>String(item?.memberNo||"").trim()).filter(Boolean))];
+  if(!memberNos.length) return res.status(400).json({error:"Üye işyeri numarası bulunamadı."});
+  try {
+    const {rows}=await pool.query("SELECT BTRIM(nkolay_member_no) AS member_no,COUNT(*)::int AS contact_count FROM crm_contacts WHERE BTRIM(COALESCE(nkolay_member_no,''))=ANY($1::text[]) GROUP BY BTRIM(nkolay_member_no)",[memberNos]);
+    const matched=new Set(rows.filter(row=>row.contact_count===1).map(row=>row.member_no));
+    const duplicate=rows.filter(row=>row.contact_count>1).map(row=>row.member_no);
+    const unmatchedEntries=entries.filter(item=>!matched.has(String(item?.memberNo||"").trim()));
+    const unmatchedAmount=unmatchedEntries.reduce((sum,item)=>{const amount=Number(item?.amount);return sum+(Number.isFinite(amount)&&amount>0?amount:0);},0);
+    res.json({totalMemberCount:memberNos.length,matchedCount:memberNos.length-unmatchedEntries.length,unmatchedCount:unmatchedEntries.length,unmatchedAmount,duplicateMemberNos:duplicate,unmatched:unmatchedEntries.slice(0,100)});
+  } catch(error) { console.error("POST turnover match-check",error); res.status(500).json({error:"Üye işyeri eşleştirme kontrolü yapılamadı."}); }
+});
+
+app.post("/api/turnover/import", requireAuth, async (req,res) => {
+  const start=String(req.body?.periodStart||""); const end=String(req.body?.periodEnd||"");
+  const fileName=String(req.body?.fileName||"Ciro raporu").slice(0,250);
+  const entries=Array.isArray(req.body?.entries)?req.body.entries:[];
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||start>end) return res.status(400).json({error:"Geçerli rapor başlangıç ve bitiş tarihleri gerekli."});
+  if(!entries.length||entries.length>20000) return res.status(400).json({error:"Ciro satırları bulunamadı veya sınırı aşıyor."});
+  const normalized=new Map();
+  for(const item of entries){
+    const memberNo=String(item?.memberNo||"").trim(); const amount=Number(item?.amount);
+    const transactionCount=Math.max(0,Math.trunc(Number(item?.transactionCount)||0));
+    if(!memberNo||!Number.isFinite(amount)||amount<0) continue;
+    const current=normalized.get(memberNo)||{memberNo,amount:0,transactionCount:0};
+    current.amount+=amount; current.transactionCount+=transactionCount; normalized.set(memberNo,current);
+  }
+  if(!normalized.size) return res.status(400).json({error:"Geçerli üye işyeri numarası ve tutar bulunamadı."});
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const duplicate=await client.query("SELECT BTRIM(nkolay_member_no) AS member_no,COUNT(*)::int AS count FROM crm_contacts WHERE BTRIM(COALESCE(nkolay_member_no,''))<>'' AND BTRIM(nkolay_member_no)=ANY($1::text[]) GROUP BY BTRIM(nkolay_member_no) HAVING COUNT(*)>1",[[...normalized.keys()]]);
+    if(duplicate.rowCount) throw new Error("CRM içinde aynı üye işyeri numarası birden fazla firmada kayıtlı.");
+    const id=crypto.randomUUID();
+    await client.query("INSERT INTO crm_turnover_uploads(id,file_name,period_start,period_end,row_count) VALUES($1,$2,$3,$4,$5)",[id,fileName,start,end,normalized.size]);
+    const rows=[...normalized.values()];
+    for(let i=0;i<rows.length;i+=300){
+      const batch=rows.slice(i,i+300); const values=[];
+      const tuples=batch.map((r,j)=>{const o=j*4;values.push(id,r.memberNo,r.amount,r.transactionCount);return "($"+(o+1)+",$"+(o+2)+",$"+(o+3)+",$"+(o+4)+")";});
+      await client.query("INSERT INTO crm_turnover_entries(upload_id,member_no,amount,transaction_count) VALUES "+tuples.join(","),values);
+    }
+    await client.query("COMMIT");
+    const {rows:matched}=await pool.query("SELECT COUNT(DISTINCT e.member_no)::int AS count FROM crm_turnover_entries e JOIN crm_contacts c ON BTRIM(c.nkolay_member_no)=BTRIM(e.member_no) WHERE e.upload_id=$1",[id]);
+    res.json({ok:true,uploadId:id,memberCount:normalized.size,matched:matched[0]?.count||0,unmatched:normalized.size-(matched[0]?.count||0)});
+  } catch(error) { await client.query("ROLLBACK"); console.error("POST turnover import",error); res.status(400).json({error:error.message||"Ciro raporu kaydedilemedi."}); }
+  finally { client.release(); }
+});
+
+
 app.get("/api/contacts", requireAuth, async (_req, res) => {
   try {
     const { rows } = await pool.query("SELECT * FROM crm_contacts ORDER BY updated_at DESC");
@@ -662,7 +727,7 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
   const vals = [
     id, email, r.company || "", r.phone || "", r.revenue || "", r.provider || "",
     r.commission || "", r.website || "", r.partner || "", r.status || "", !!String(r.status || "").trim(),
-    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null
+    r.reason || "", r.notes || "", r.reminder || "", r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null, r.nkolayMemberNo || "", r.payoutRate || ""
   ];
   try {
     const client = await pool.connect();
@@ -702,8 +767,8 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
     const duplicate = await client.query("SELECT 1 FROM crm_contacts WHERE LOWER(BTRIM(email))=LOWER(BTRIM($1)) AND id<>$2 LIMIT 1", [email, req.params.id]);
     if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."}); }
     const {rows} = await client.query(
-      `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, rejection_mail_date=$20, updated_at=NOW() WHERE id=$1 RETURNING *`,
-      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null,r.rejectionMailDate||null]
+      `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, rejection_mail_date=$20, nkolay_member_no=CASE WHEN BTRIM(COALESCE($21,''))<>'' THEN BTRIM($21) ELSE nkolay_member_no END, payout_rate=CASE WHEN BTRIM(COALESCE($22,''))<>'' THEN BTRIM($22) ELSE payout_rate END, updated_at=NOW() WHERE id=$1 RETURNING *`,
+      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null,r.rejectionMailDate||null,r.nkolayMemberNo||"",r.payoutRate||""]
     );
     if (!rows.length) { await client.query("ROLLBACK"); return res.status(404).json({error:"Firma kaydı bulunamadı."}); }
     await client.query("COMMIT");
@@ -818,7 +883,7 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
           r.company || "", r.phone || "", r.revenue || "", r.provider || "",
           r.commission || "", r.website || "", r.partner || "", r.status || "",
           !!String(r.status || "").trim(), r.reason || "", r.notes || "", r.reminder || "",
-          r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null
+          r.reminderType || "Ara", !!r.reminderCompleted, r.reminderCompletedAt || null, r.sourceList || "", r.mailSentAt || null, r.nkolayMemberNo || "", r.payoutRate || ""
         ];
         const offset = rowIndex * columns.length;
         values.push(...vals);
@@ -828,7 +893,7 @@ app.post("/api/contacts/import", requireAuth, async (req,res) => {
         `INSERT INTO crm_contacts (${columns.join(",")},updated_at)
          SELECT v.id, v.email, v.company, v.phone, v.revenue, v.provider, v.commission, v.website, v.partner, v.status,
                 v.is_in_sales_process::boolean, v.reason, v.notes, v.reminder, v.reminder_type, v.reminder_completed::boolean,
-                NULLIF(v.reminder_completed_at, '')::timestamptz, v.source_list, NULLIF(v.mail_sent_at, '')::timestamptz, NOW()
+                NULLIF(v.reminder_completed_at, '')::timestamptz, v.source_list, NULLIF(v.mail_sent_at, '')::timestamptz, v.nkolay_member_no, v.payout_rate, NOW()
          FROM (VALUES ${tuples.join(",")}) AS v(${columns.join(",")})
          WHERE NOT EXISTS (SELECT 1 FROM crm_contacts c WHERE LOWER(BTRIM(c.email))=LOWER(BTRIM(v.email)))
          RETURNING *`,
