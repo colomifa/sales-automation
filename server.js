@@ -652,9 +652,8 @@ app.get("/api/contacts/reminders", requireAuth, async (_req,res) => {
 app.get("/api/turnover", requireAuth, async (_req,res) => {
   try {
     const {rows:uploads}=await pool.query("SELECT id,file_name,period_start,period_end,uploaded_at,row_count FROM crm_turnover_uploads ORDER BY uploaded_at DESC LIMIT 20");
-    const latest=uploads[0];
-    if(!latest) return res.json({uploads:[],entries:[]});
-    const {rows}=await pool.query("SELECT c.id AS contact_id,c.company,c.website,c.nkolay_member_no,c.payout_rate,COALESCE(SUM(e.amount),0)::text AS amount,COALESCE(SUM(e.transaction_count),0)::bigint AS transaction_count FROM crm_turnover_entries e JOIN crm_contacts c ON BTRIM(c.nkolay_member_no)=BTRIM(e.member_no) WHERE e.upload_id=$1 GROUP BY c.id,c.company,c.website,c.nkolay_member_no,c.payout_rate ORDER BY COALESCE(SUM(e.amount),0) DESC",[latest.id]);
+    const latest=uploads[0]||null;
+    const {rows}=await pool.query("SELECT c.id AS contact_id,c.company,c.website,c.nkolay_member_no,c.payout_rate,COALESCE(SUM(e.amount),0)::text AS amount,COALESCE(SUM(e.transaction_count),0)::bigint AS transaction_count FROM crm_contacts c LEFT JOIN crm_turnover_entries e ON BTRIM(c.nkolay_member_no)=BTRIM(e.member_no) AND e.upload_id=$1 WHERE BTRIM(COALESCE(c.nkolay_member_no,''))<>'' GROUP BY c.id,c.company,c.website,c.nkolay_member_no,c.payout_rate ORDER BY COALESCE(SUM(e.amount),0) DESC,c.company ASC",[latest?.id||null]);
     res.json({uploads,entries:rows.map(r=>({contactId:r.contact_id,company:r.company,website:r.website,memberNo:r.nkolay_member_no,amount:Number(r.amount),transactionCount:Number(r.transaction_count),payoutRate:Number(String(r.payout_rate||"").replace(",","."))||0}))});
   } catch(error) { console.error("GET turnover",error); res.status(500).json({error:"Ciro raporu alınamadı."}); }
 });
