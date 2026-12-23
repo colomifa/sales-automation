@@ -535,7 +535,7 @@ function App() {
     setTurnoverUploading(true);
     try{
       const workbook=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
-      const normalize=value=>String(value??"").trim().toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/ı/g,"i").replace(/[^a-z0-9]/g,"");
+      const normalize=value=>String(value??"").trim().toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ı/g,"i").replace(/[^a-z0-9]/g,"");
       const sheet=workbook.Sheets[workbook.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:"",raw:true});
       let headerIndex=-1,memberIndex=-1,amountIndex=-1,countIndex=-1;
