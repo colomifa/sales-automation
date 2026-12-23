@@ -690,7 +690,7 @@ app.post("/api/turnover/import", requireAuth, async (req,res) => {
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
-    const duplicate=await client.query("SELECT BTRIM(nkolay_member_no) AS member_no,COUNT(*)::int AS count FROM crm_contacts WHERE BTRIM(COALESCE(nkolay_member_no,''))<>'' AND BTRIM(nkolay_member_no)=ANY($1::text[]) GROUP BY BTRIM(nkolay_member_no) HAVING COUNT(*)>1,[[...normalized.keys()]]);
+    const duplicate=await client.query("SELECT BTRIM(nkolay_member_no) AS member_no,COUNT(*)::int AS count FROM crm_contacts WHERE BTRIM(COALESCE(nkolay_member_no,''))<>'' AND BTRIM(nkolay_member_no)=ANY($1::text[]) GROUP BY BTRIM(nkolay_member_no) HAVING COUNT(*)>1",[[...normalized.keys()]]);
     if(duplicate.rowCount) throw new Error("CRM içinde aynı üye işyeri numarası birden fazla firmada kayıtlı.");
     const id=crypto.randomUUID();
     await client.query("INSERT INTO crm_turnover_uploads(id,file_name,period_start,period_end,row_count) VALUES($1,$2,$3,$4,$5)",[id,fileName,start,end,normalized.size]);
