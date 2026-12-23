@@ -725,6 +725,20 @@ app.delete("/api/contacts/:id", requireAuth, async (req,res) => {
   }
 });
 
+app.patch("/api/contacts/:id/reason", requireAuth, async (req,res) => {
+  const reason=String(req.body?.reason ?? "").trim();
+  const allowed=["","Oran yüksek","Özellikler yetersiz","Mevcut sağlayıcıyla devam","Zamanlama uygun değil","Diğer"];
+  if(!allowed.includes(reason)) return res.status(400).json({error:"Geçersiz red nedeni."});
+  try {
+    const {rows}=await pool.query("UPDATE crm_contacts SET reason=$2, updated_at=NOW() WHERE id=$1 AND status='Teklif reddedildi' RETURNING *",[req.params.id,reason]);
+    if(!rows.length) return res.status(404).json({error:"Reddedilmiş firma kaydı bulunamadı."});
+    res.json({ok:true,record:mapRow(rows[0])});
+  } catch(error) {
+    console.error("PATCH contact reason",error);
+    res.status(500).json({error:"Red nedeni kaydedilemedi."});
+  }
+});
+
 app.patch("/api/contacts/:id/status", requireAuth, async (req,res) => {
   const status=String(req.body?.status ?? "").trim();
   const allowed=["","Toplu mail gönderildi","İletişime geçilecek","Mail gönderildi","Teklif iletildi","Listede var","Teklif reddedildi","Kabul etti","Aktif","Spam"];
