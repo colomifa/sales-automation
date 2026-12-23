@@ -662,7 +662,7 @@ app.post("/api/turnover/import", requireAuth, async (req,res) => {
   const start=String(req.body?.periodStart||""); const end=String(req.body?.periodEnd||"");
   const fileName=String(req.body?.fileName||"Ciro raporu").slice(0,250);
   const entries=Array.isArray(req.body?.entries)?req.body.entries:[];
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||start>end) return res.status(400).json({error:"Geçerli rapor başlangıç ve bitiş tarihleri gerekli."});
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||start>end) return res.status(400).json({error:"Geçerli rapor başlangıç ve bitiş tarihleri gerekli."});
   if(!entries.length||entries.length>20000) return res.status(400).json({error:"Ciro satırları bulunamadı veya sınırı aşıyor."});
   const normalized=new Map();
   for(const item of entries){
