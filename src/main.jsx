@@ -365,16 +365,24 @@ function App() {
       if (removed.length === 1 && changed.length === 0) {
         response = await fetch("/api/contacts/" + encodeURIComponent(removed[0].id), { method: "DELETE" });
       } else if (changed.length === 1 && removed.length === 0) {
-        response = await fetch("/api/contacts/" + encodeURIComponent(changed[0].id), {
+        const updated = changed[0];
+        const previous = records.find(item => String(item.id) === String(updated.id));
+        const patch = {};
+        for (const key of Object.keys(updated)) {
+          if (key === "id") continue;
+          if (JSON.stringify(updated[key]) !== JSON.stringify(previous?.[key])) patch[key] = updated[key];
+        }
+        response = await fetch("/api/contacts/" + encodeURIComponent(updated.id), {
           method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ record: changed[0] })
+          body: JSON.stringify({ record: patch })
         });
       } else {
         throw new Error("Birden fazla kaydı aynı anda güncelleme desteklenmiyor.");
       }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Firma kaydedilemedi.");
-      setRecords(next);
+      if (removed.length === 1) setRecords(next);
+      else setRecords(current => current.map(item => String(item.id) === String(data.record?.id) ? data.record : item));
       return true;
     } catch (error) {
       notify(error?.message || "Sunucuya kaydedilemedi. Mevcut liste korunuyor.");
