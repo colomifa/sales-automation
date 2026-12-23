@@ -72,8 +72,7 @@ function App() {
   const [turnoverData,setTurnoverData]=useState({uploads:[],entries:[]});
   const [turnoverLoading,setTurnoverLoading]=useState(false);
   const [turnoverUploading,setTurnoverUploading]=useState(false);
-  const [turnoverStart,setTurnoverStart]=useState("2026-11-23");
-  const [turnoverEnd,setTurnoverEnd]=useState("2026-12-22");
+  const [unmatchedTurnoverMembers,setUnmatchedTurnoverMembers]=useState([]);
   const turnoverFileRef=useRef(null);
   const [toast, setToast] = useState("");
   const [importing, setImporting] = useState(false);
@@ -569,20 +568,14 @@ function App() {
         current.amount+=amount;current.transactionCount+=countIndex>=0?Math.max(0,Math.trunc(Number(row[countIndex])||0)):0;grouped.set(memberNo,current);
       }
       if(!grouped.size)throw new Error("Excel dosyasında geçerli ciro kaydı bulunamadı.");
-      const dateMatch=file.name.match(/(20\\d{2}-\\d{2}-\\d{2})[_ -](20\\d{2}-\\d{2}-\\d{2})/);
-      const start=turnoverStart||dateMatch?.[1]||"";const end=turnoverEnd||dateMatch?.[2]||"";
-      if(!start||!end)throw new Error("Rapor başlangıç ve bitiş tarihlerini seçin.");
+      const today=new Date().toISOString().slice(0,10);
       const entries=[...grouped.values()];
       const checkResponse=await fetch("/api/turnover/match-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({entries})});
       const check=await checkResponse.json().catch(()=>({}));
       if(!checkResponse.ok)throw new Error(check.error||"Üye işyeri eşleştirme kontrolü yapılamadı.");
       if(check.duplicateMemberNos?.length)throw new Error("CRM'de birden fazla firmaya kayıtlı üye işyeri numarası var: "+check.duplicateMemberNos.slice(0,5).join(", "));
-      if(check.unmatchedCount>0){
-        const money=Number(check.unmatchedAmount||0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
-        const proceed=window.confirm(check.unmatchedCount+" üye işyeri numarası ve "+check.unmatchedCount+" ciro kaydı CRM'de bulunamadı. Bu kayıtların toplam cirosu: "+money+". Yalnızca eşleşen firmaların cirosu CRM firma kartlarına yazılacak. Eşleşmeyen kayıtları da rapor arşivine yükleyeyim mi?");
-        if(!proceed)return;
-      }
-      const response=await fetch("/api/turnover/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({periodStart:start,periodEnd:end,fileName:file.name,entries})});
+      setUnmatchedTurnoverMembers(check.unmatched||[]);
+      const response=await fetch("/api/turnover/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({periodStart:today,periodEnd:today,fileName:file.name,entries})});
       const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||"Ciro raporu kaydedilemedi.");
       await loadTurnover();
       notify("Ciro raporu kaydedildi. "+result.matched+" firma eşleşti, "+result.unmatched+" kayıt eşleşmedi.");
@@ -983,7 +976,8 @@ function App() {
         </div>
       </section> : activeTab==="turnover" ? <section className="turnover-panel">
         <div className="turnover-toolbar"><div><h2>Ciro listesi yükle</h2><p>Aylık rapor dosyasını yükleyin. Aynı firmaya ait POS profilleri tek firma altında toplanır.</p></div><input ref={turnoverFileRef} type="file" accept=".xlsx,.xls" hidden onChange={importTurnoverFile}/><button className="btn btn-primary" onClick={()=>turnoverFileRef.current?.click()} disabled={turnoverUploading}>{turnoverUploading?<Activity size={16} className="spin"/>:<Upload size={16}/>} {turnoverUploading?"Yükleniyor…":"Excel yükle"}</button></div>
-        <div className="turnover-period"><Field label="Rapor başlangıç tarihi"><input type="date" value={turnoverStart} onChange={e=>setTurnoverStart(e.target.value)}/></Field><Field label="Rapor bitiş tarihi"><input type="date" value={turnoverEnd} onChange={e=>setTurnoverEnd(e.target.value)}/></Field><button className="btn btn-secondary" onClick={loadTurnover} disabled={turnoverLoading}>{turnoverLoading?"Yenileniyor…":"Listeyi yenile"}</button></div>
+        <div className="turnover-period"><button className="btn btn-secondary" onClick={loadTurnover} disabled={turnoverLoading}>{turnoverLoading?"Yenileniyor…":"Listeyi yenile"}</button></div>
+        {unmatchedTurnoverMembers.length>0&&<div className="mail-test-result error" role="alert"><b>Bu üye işyeri numaraları sistemde kayıtlı değildir. Lütfen ilgili müşteri kartlarını güncelleyin.</b><ul>{unmatchedTurnoverMembers.map(item=><li key={item.memberNo}>{item.memberNo}</li>)}</ul></div>}
         {turnoverData.uploads?.[0]&&<p className="turnover-meta">Son yükleme: {turnoverData.uploads[0].file_name} · {new Date(turnoverData.uploads[0].uploaded_at).toLocaleString("tr-TR")} · Dönem {String(turnoverData.uploads[0].period_start).slice(0,10)} – {String(turnoverData.uploads[0].period_end).slice(0,10)}</p>}
         <div className="turnover-stats"><div className="stat-card"><span>Listelenen firma</span><strong>{records.filter(r=>String(r.nkolayMemberNo||"").trim()).length}</strong></div><div className="stat-card"><span>Toplam ciro</span><strong>{(turnoverData.entries||[]).reduce((n,r)=>n+r.amount,0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div><div className="stat-card"><span>Toplam hakediş</span><strong>{(turnoverData.entries||[]).reduce((n,r)=>n+r.amount*r.payoutRate/100,0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div></div>
         <div className="turnover-table-wrap"><table className="turnover-table"><thead><tr><th>Firma ünvanı</th><th>Üye İşyeri No</th><th>Web sitesi</th><th>Aylık ciro</th><th>Hakediş oranı</th><th>Hakediş tutarı</th></tr></thead><tbody>{records.filter(r=>String(r.nkolayMemberNo||"").trim()).map(contact=>{const row=(turnoverData.entries||[]).find(item=>item.contactId===contact.id);const amount=Number(row?.amount)||0;const payoutRate=Number(String(contact.payoutRate||row?.payoutRate||"").replace(",","."))||0;return <tr key={contact.id}><td className="turnover-company-cell"><div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}><b>{contact.company||"Firma adı yok"}</b><button type="button" className="btn btn-secondary btn-small" onClick={()=>openContactCard(contact)}>Firma kartı</button></div></td><td>{contact.nkolayMemberNo}</td><td>{contact.website?<a href={contact.website.startsWith("http")?contact.website:"https://"+contact.website} target="_blank" rel="noreferrer">{contact.website}</a>:"—"}</td><td>{amount.toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>%{payoutRate.toLocaleString("tr-TR",{maximumFractionDigits:2})}</td><td className="turnover-payout">{(amount*payoutRate/100).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>})}</tbody></table>{!records.some(r=>String(r.nkolayMemberNo||"").trim())&&<div className="empty-state"><FileSpreadsheet size={28}/><b>Üye işyeri numarası kayıtlı firma bulunamadı</b><span>CRM firma kartlarına üye işyeri numarası eklendiğinde burada otomatik listelenecek.</span></div>}</div>
