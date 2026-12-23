@@ -216,3 +216,24 @@ html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
   .lists-panel .file-input-overlay>.btn{width:100%;min-width:0;justify-content:center;white-space:normal;text-align:center}
   .lists-panel>.panel-head>div:nth-child(2)>strong{grid-column:1/-1;padding-top:4px}
 }
+
+.turnover-panel{background:#fff;border:1px solid #e8ecf1;border-radius:11px;padding:20px;min-width:0}
+.turnover-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:18px;border-bottom:1px solid #edf0f4}
+.turnover-toolbar h2{font:700 15px Manrope,sans-serif;margin:0 0 5px;color:#344054}
+.turnover-toolbar p,.turnover-meta{font-size:11px;color:#8791a0;margin:0;line-height:1.6}
+.turnover-period{display:flex;align-items:flex-end;gap:12px;padding:16px 0}
+.turnover-period .field{width:190px}
+.turnover-meta{padding:0 0 12px}
+.turnover-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:4px 0 18px}
+.turnover-stats .stat-card{min-height:90px}
+.turnover-stats .stat-card>span{display:block;font-size:11px;color:#7b8494}
+.turnover-stats .stat-card>strong{font-size:21px;overflow-wrap:anywhere}
+.turnover-table-wrap{overflow-x:auto;border:1px solid #edf0f4;border-radius:9px}
+.turnover-table{width:100%;border-collapse:collapse;min-width:760px}
+.turnover-table th{text-align:left;background:#f8f9fc;color:#778193;font-size:10px;font-weight:700;padding:12px}
+.turnover-table td{padding:13px 12px;border-top:1px solid #eff1f4;color:#465165;font-size:11px;vertical-align:middle}
+.turnover-table td:first-child b,.turnover-table td:first-child small{display:block}
+.turnover-table td:first-child small{font-size:9px;color:#929baa;margin-top:4px}
+.turnover-table a{color:#4568d5;text-decoration:none}
+.turnover-table .turnover-payout{font-weight:750;color:#16845b}
+@media(max-width:780px){.turnover-panel{padding:15px}.turnover-toolbar{align-items:flex-start;flex-direction:column}.turnover-period{align-items:stretch;flex-direction:column}.turnover-period .field{width:100%}.turnover-stats{grid-template-columns:1fr}.turnover-stats .stat-card{min-height:75px}}
