@@ -548,7 +548,17 @@ function App() {
       const dateMatch=file.name.match(/(20\\d{2}-\\d{2}-\\d{2})[_ -](20\\d{2}-\\d{2}-\\d{2})/);
       const start=turnoverStart||dateMatch?.[1]||"";const end=turnoverEnd||dateMatch?.[2]||"";
       if(!start||!end)throw new Error("Rapor başlangıç ve bitiş tarihlerini seçin.");
-      const response=await fetch("/api/turnover/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({periodStart:start,periodEnd:end,fileName:file.name,entries:[...grouped.values()]})});
+      const entries=[...grouped.values()];
+      const checkResponse=await fetch("/api/turnover/match-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({entries})});
+      const check=await checkResponse.json().catch(()=>({}));
+      if(!checkResponse.ok)throw new Error(check.error||"Üye işyeri eşleştirme kontrolü yapılamadı.");
+      if(check.duplicateMemberNos?.length)throw new Error("CRM'de birden fazla firmaya kayıtlı üye işyeri numarası var: "+check.duplicateMemberNos.slice(0,5).join(", "));
+      if(check.unmatchedCount>0){
+        const money=Number(check.unmatchedAmount||0).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2});
+        const proceed=window.confirm(check.unmatchedCount+" üye işyeri numarası ve "+check.unmatchedCount+" ciro kaydı CRM'de bulunamadı. Bu kayıtların toplam cirosu: "+money+". Yalnızca eşleşen firmaların cirosu CRM firma kartlarına yazılacak. Eşleşmeyen kayıtları da rapor arşivine yükleyeyim mi?");
+        if(!proceed)return;
+      }
+      const response=await fetch("/api/turnover/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({periodStart:start,periodEnd:end,fileName:file.name,entries})});
       const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||"Ciro raporu kaydedilemedi.");
       await loadTurnover();
       notify("Ciro raporu kaydedildi. "+result.matched+" firma eşleşti, "+result.unmatched+" kayıt eşleşmedi.");
