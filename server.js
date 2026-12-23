@@ -790,8 +790,8 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
         reminder_completed_at=CASE WHEN $31 THEN $32 ELSE reminder_completed_at END,
         source_list=CASE WHEN $33 THEN $34 ELSE source_list END,
         mail_sent_at=CASE WHEN $35 THEN $36 ELSE mail_sent_at END,
-        nkolay_member_no=CASE WHEN $37 THEN $38 ELSE nkolay_member_no END,
-        payout_rate=CASE WHEN $39 THEN $40 ELSE payout_rate END,
+        nkolay_member_no=CASE WHEN $37 AND BTRIM(COALESCE($38,''))<>'' THEN BTRIM($38) ELSE nkolay_member_no END,
+        payout_rate=CASE WHEN $39 AND BTRIM(COALESCE($40,''))<>'' THEN BTRIM($40) ELSE payout_rate END,
         updated_at=NOW()
        WHERE id=$1 RETURNING *`,
       [
