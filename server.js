@@ -146,6 +146,7 @@ async function initializeDatabase() {
     )
   `);
   await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS mail_sent_at TIMESTAMPTZ");
+  await pool.query("ALTER TABLE crm_contacts ADD COLUMN IF NOT EXISTS rejection_mail_date DATE");
   // Functional indexes keep normalized email matching fast across imports and CRM lookups.
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_email_normalized_idx ON crm_contacts (LOWER(BTRIM(email)))");
   await pool.query("CREATE INDEX IF NOT EXISTS crm_contacts_status_idx ON crm_contacts (status)");
@@ -175,7 +176,7 @@ function mapRow(row) {
     revenue: row.revenue, provider: row.provider, commission: row.commission,
     website: row.website, partner: row.partner, status: row.status,
     isInSalesProcess: !!row.is_in_sales_process,
-    reason: row.reason, notes: row.notes, reminder: row.reminder,
+    reason: row.reason, rejectionMailDate: row.rejection_mail_date ? String(row.rejection_mail_date).slice(0,10) : "", notes: row.notes, reminder: row.reminder,
     reminderType: row.reminder_type, reminderCompleted: !!row.reminder_completed,
     reminderCompletedAt: row.reminder_completed_at, sourceList: row.source_list || "", mailSentAt: row.mail_sent_at
   };
@@ -701,8 +702,8 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
     const duplicate = await client.query("SELECT 1 FROM crm_contacts WHERE LOWER(BTRIM(email))=LOWER(BTRIM($1)) AND id<>$2 LIMIT 1", [email, req.params.id]);
     if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."}); }
     const {rows} = await client.query(
-      `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, updated_at=NOW() WHERE id=$1 RETURNING *`,
-      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null]
+      `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, rejection_mail_date=$20, updated_at=NOW() WHERE id=$1 RETURNING *`,
+      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null,r.rejectionMailDate||null]
     );
     if (!rows.length) { await client.query("ROLLBACK"); return res.status(404).json({error:"Firma kaydı bulunamadı."}); }
     await client.query("COMMIT");
@@ -727,15 +728,17 @@ app.delete("/api/contacts/:id", requireAuth, async (req,res) => {
 
 app.patch("/api/contacts/:id/reason", requireAuth, async (req,res) => {
   const reason=String(req.body?.reason ?? "").trim();
+  const rejectionMailDate=String(req.body?.rejectionMailDate ?? "").trim();
   const allowed=["","Oran yüksek","Özellikler yetersiz","Mevcut sağlayıcıyla devam","Zamanlama uygun değil","Diğer"];
   if(!allowed.includes(reason)) return res.status(400).json({error:"Geçersiz red nedeni."});
+  if(rejectionMailDate && !/^\d{4}-\d{2}-\d{2}$/.test(rejectionMailDate)) return res.status(400).json({error:"Geçersiz mail tarihi."});
   try {
-    const {rows}=await pool.query("UPDATE crm_contacts SET reason=$2, updated_at=NOW() WHERE id=$1 AND status='Teklif reddedildi' RETURNING *",[req.params.id,reason]);
+    const {rows}=await pool.query("UPDATE crm_contacts SET reason=$2, rejection_mail_date=$3::date, updated_at=NOW() WHERE id=$1 AND status='Teklif reddedildi' RETURNING id",[req.params.id,reason,rejectionMailDate||null]);
     if(!rows.length) return res.status(404).json({error:"Reddedilmiş firma kaydı bulunamadı."});
-    res.json({ok:true,record:mapRow(rows[0])});
+    res.json({ok:true});
   } catch(error) {
     console.error("PATCH contact reason",error);
-    res.status(500).json({error:"Red nedeni kaydedilemedi."});
+    res.status(500).json({error:"Red bilgileri kaydedilemedi."});
   }
 });
 
