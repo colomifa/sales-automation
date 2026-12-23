@@ -756,17 +756,66 @@ app.post("/api/contacts/create", requireAuth, async (req, res) => {
 app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
   const r = req.body?.record;
   if (!r || typeof r !== "object") return res.status(400).json({error:"Firma bilgileri gerekli."});
-  const email = String(r.email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({error:"Geçerli bir e-posta adresi gerekli."});
+  const has = (key) => Object.prototype.hasOwnProperty.call(r, key);
+  const hasEmail = has("email");
+  const email = hasEmail ? String(r.email || "").trim().toLowerCase() : null;
+  if (hasEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "")) {
+    return res.status(400).json({error:"Geçerli bir e-posta adresi gerekli."});
+  }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(71420519)");
-    const duplicate = await client.query("SELECT 1 FROM crm_contacts WHERE LOWER(BTRIM(email))=LOWER(BTRIM($1)) AND id<>$2 LIMIT 1", [email, req.params.id]);
-    if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."}); }
+    if (hasEmail) {
+      const duplicate = await client.query("SELECT 1 FROM crm_contacts WHERE LOWER(BTRIM(email))=LOWER(BTRIM($1)) AND id<>$2 LIMIT 1", [email, req.params.id]);
+      if (duplicate.rowCount) { await client.query("ROLLBACK"); return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."}); }
+    }
     const {rows} = await client.query(
-      `UPDATE crm_contacts SET email=$2, company=$3, phone=$4, revenue=$5, provider=$6, commission=$7, website=$8, partner=$9, status=$10, is_in_sales_process=$11, reason=$12, notes=$13, reminder=$14, reminder_type=$15, reminder_completed=$16, reminder_completed_at=$17, source_list=$18, mail_sent_at=$19, nkolay_member_no=CASE WHEN $22 THEN $20 ELSE nkolay_member_no END, payout_rate=CASE WHEN $23 THEN $21 ELSE payout_rate END, updated_at=NOW() WHERE id=$1 RETURNING *`,
-      [req.params.id,email,r.company||"",r.phone||"",r.revenue||"",r.provider||"",r.commission||"",r.website||"",r.partner||"",r.status||"",!!String(r.status||"").trim(),r.reason||"",r.notes||"",r.reminder||"",r.reminderType||"Ara",!!r.reminderCompleted,r.reminderCompletedAt||null,r.sourceList||"",r.mailSentAt||null,r.nkolayMemberNo||"",r.payoutRate||"",Object.prototype.hasOwnProperty.call(r,"nkolayMemberNo"),Object.prototype.hasOwnProperty.call(r,"payoutRate")]
+      `UPDATE crm_contacts SET
+        email=CASE WHEN $2 THEN $3 ELSE email END,
+        company=CASE WHEN $4 THEN $5 ELSE company END,
+        phone=CASE WHEN $6 THEN $7 ELSE phone END,
+        revenue=CASE WHEN $8 THEN $9 ELSE revenue END,
+        provider=CASE WHEN $10 THEN $11 ELSE provider END,
+        commission=CASE WHEN $12 THEN $13 ELSE commission END,
+        website=CASE WHEN $14 THEN $15 ELSE website END,
+        partner=CASE WHEN $16 THEN $17 ELSE partner END,
+        status=CASE WHEN $18 THEN $19 ELSE status END,
+        is_in_sales_process=CASE WHEN $18 THEN $20 ELSE is_in_sales_process END,
+        reason=CASE WHEN $21 THEN $22 ELSE reason END,
+        notes=CASE WHEN $23 THEN $24 ELSE notes END,
+        reminder=CASE WHEN $25 THEN $26 ELSE reminder END,
+        reminder_type=CASE WHEN $27 THEN $28 ELSE reminder_type END,
+        reminder_completed=CASE WHEN $29 THEN $30 ELSE reminder_completed END,
+        reminder_completed_at=CASE WHEN $31 THEN $32 ELSE reminder_completed_at END,
+        source_list=CASE WHEN $33 THEN $34 ELSE source_list END,
+        mail_sent_at=CASE WHEN $35 THEN $36 ELSE mail_sent_at END,
+        nkolay_member_no=CASE WHEN $37 THEN $38 ELSE nkolay_member_no END,
+        payout_rate=CASE WHEN $39 THEN $40 ELSE payout_rate END,
+        updated_at=NOW()
+       WHERE id=$1 RETURNING *`,
+      [
+        req.params.id,
+        hasEmail, email,
+        has("company"), r.company ?? "",
+        has("phone"), r.phone ?? "",
+        has("revenue"), r.revenue ?? "",
+        has("provider"), r.provider ?? "",
+        has("commission"), r.commission ?? "",
+        has("website"), r.website ?? "",
+        has("partner"), r.partner ?? "",
+        has("status"), r.status ?? "", !!String(r.status ?? "").trim(),
+        has("reason"), r.reason ?? "",
+        has("notes"), r.notes ?? "",
+        has("reminder"), r.reminder ?? "",
+        has("reminderType"), r.reminderType ?? "Ara",
+        has("reminderCompleted"), !!r.reminderCompleted,
+        has("reminderCompletedAt"), r.reminderCompletedAt ?? null,
+        has("sourceList"), r.sourceList ?? "",
+        has("mailSentAt"), r.mailSentAt ?? null,
+        has("nkolayMemberNo"), r.nkolayMemberNo ?? "",
+        has("payoutRate"), r.payoutRate ?? ""
+      ]
     );
     if (!rows.length) { await client.query("ROLLBACK"); return res.status(404).json({error:"Firma kaydı bulunamadı."}); }
     await client.query("COMMIT");
@@ -775,7 +824,7 @@ app.patch("/api/contacts/:id", requireAuth, async (req,res) => {
     await client.query("ROLLBACK");
     if (error.code === "23505") return res.status(409).json({error:"Bu e-posta adresi başka bir firmada kayıtlı."});
     console.error("PATCH contact",error);
-    res.status(500).json({error:"Firma bilgileri güncellenemedi."});
+    res.status(500).json({error:"Firma güncellenemedi."});
   } finally { client.release(); }
 });
 app.delete("/api/contacts/:id", requireAuth, async (req,res) => {
