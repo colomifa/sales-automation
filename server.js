@@ -658,6 +658,21 @@ app.get("/api/turnover", requireAuth, async (_req,res) => {
     res.json({uploads,entries:rows.map(r=>({contactId:r.contact_id,company:r.company,website:r.website,memberNo:r.nkolay_member_no,amount:Number(r.amount),transactionCount:Number(r.transaction_count),payoutRate:Number(String(r.payout_rate||"").replace(",","."))||0}))});
   } catch(error) { console.error("GET turnover",error); res.status(500).json({error:"Ciro raporu alınamadı."}); }
 });
+app.post("/api/turnover/match-check", requireAuth, async (req,res) => {
+  const entries=Array.isArray(req.body?.entries)?req.body.entries:[];
+  if(!entries.length||entries.length>20000) return res.status(400).json({error:"Kontrol edilecek ciro satırı bulunamadı veya sınırı aşıyor."});
+  const memberNos=[...new Set(entries.map(item=>String(item?.memberNo||"").trim()).filter(Boolean))];
+  if(!memberNos.length) return res.status(400).json({error:"Üye işyeri numarası bulunamadı."});
+  try {
+    const {rows}=await pool.query("SELECT BTRIM(nkolay_member_no) AS member_no,COUNT(*)::int AS contact_count FROM crm_contacts WHERE BTRIM(COALESCE(nkolay_member_no,''))=ANY($1::text[]) GROUP BY BTRIM(nkolay_member_no)",[memberNos]);
+    const matched=new Set(rows.filter(row=>row.contact_count===1).map(row=>row.member_no));
+    const duplicate=rows.filter(row=>row.contact_count>1).map(row=>row.member_no);
+    const unmatchedEntries=entries.filter(item=>!matched.has(String(item?.memberNo||"").trim()));
+    const unmatchedAmount=unmatchedEntries.reduce((sum,item)=>{const amount=Number(item?.amount);return sum+(Number.isFinite(amount)&&amount>0?amount:0);},0);
+    res.json({totalMemberCount:memberNos.length,matchedCount:memberNos.length-unmatchedEntries.length,unmatchedCount:unmatchedEntries.length,unmatchedAmount,duplicateMemberNos:duplicate,unmatched:unmatchedEntries.slice(0,100)});
+  } catch(error) { console.error("POST turnover match-check",error); res.status(500).json({error:"Üye işyeri eşleştirme kontrolü yapılamadı."}); }
+});
+
 app.post("/api/turnover/import", requireAuth, async (req,res) => {
   const start=String(req.body?.periodStart||""); const end=String(req.body?.periodEnd||"");
   const fileName=String(req.body?.fileName||"Ciro raporu").slice(0,250);
