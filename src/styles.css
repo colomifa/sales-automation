@@ -237,3 +237,8 @@ html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
 .turnover-table a{color:#4568d5;text-decoration:none}
 .turnover-table .turnover-payout{font-weight:750;color:#16845b}
 @media(max-width:780px){.turnover-panel{padding:15px}.turnover-toolbar{align-items:flex-start;flex-direction:column}.turnover-period{align-items:stretch;flex-direction:column}.turnover-period .field{width:100%}.turnover-stats{grid-template-columns:1fr}.turnover-stats .stat-card{min-height:75px}}
+.turnover-comparison{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;margin:0 0 16px;border:1px solid #dce6f8;border-radius:9px;background:#f7f9ff;color:#344054}
+.turnover-comparison b{font-size:14px}
+.turnover-comparison span{font-size:11px;color:#778193}
+.turnover-comparison strong{font-size:16px;color:#16845b}
+@media(max-width:780px){.turnover-comparison{align-items:flex-start;flex-direction:column;gap:6px}}
