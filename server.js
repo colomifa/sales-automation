@@ -659,7 +659,7 @@ app.get("/api/turnover", requireAuth, async (_req,res) => {
     const previousResult=previous?await pool.query("SELECT member_no,amount::text AS amount,transaction_count::text AS transaction_count FROM crm_turnover_entries WHERE upload_id=$1",[previous.id]):{rows:[]};
     const latestDate=latest?.uploaded_at?new Date(latest.uploaded_at):null;
     const previousDate=previous?.uploaded_at?new Date(previous.uploaded_at):null;
-    const dateKey=date=>date?new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(date):null;
+    const dateKey=date=>{if(!date)return null;const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);const part=type=>parts.find(item=>item.type===type)?.value||"";return part("year")+"-"+part("month")+"-"+part("day");};
     const dateToUtc=key=>key?Date.parse(key+"T00:00:00Z"):NaN;
     const daysBetween=latestDate&&previousDate?Math.max(0,Math.round((dateToUtc(dateKey(latestDate))-dateToUtc(dateKey(previousDate)))/86400000)):null;
     res.json({
