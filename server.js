@@ -654,8 +654,20 @@ app.get("/api/turnover", requireAuth, async (_req,res) => {
   try {
     const {rows:uploads}=await pool.query("SELECT id,file_name,period_start,period_end,uploaded_at,row_count FROM crm_turnover_uploads ORDER BY uploaded_at DESC LIMIT 20");
     const latest=uploads[0]||null;
+    const previous=uploads[1]||null;
     const {rows}=await pool.query("SELECT c.id AS contact_id,c.company,c.website,c.nkolay_member_no,c.payout_rate,COALESCE(SUM(e.amount),0)::text AS amount,COALESCE(SUM(e.transaction_count),0)::bigint AS transaction_count FROM crm_contacts c LEFT JOIN crm_turnover_entries e ON BTRIM(c.nkolay_member_no)=BTRIM(e.member_no) AND e.upload_id=$1 WHERE BTRIM(COALESCE(c.nkolay_member_no,''))<>'' GROUP BY c.id,c.company,c.website,c.nkolay_member_no,c.payout_rate ORDER BY COALESCE(SUM(e.amount),0) DESC,c.company ASC",[latest?.id||null]);
-    res.json({uploads,entries:rows.map(r=>({contactId:r.contact_id,company:r.company,website:r.website,memberNo:r.nkolay_member_no,amount:Number(r.amount),transactionCount:Number(r.transaction_count),payoutRate:Number(String(r.payout_rate||"").replace(",","."))||0}))});
+    const previousResult=previous?await pool.query("SELECT member_no,amount::text AS amount,transaction_count::text AS transaction_count FROM crm_turnover_entries WHERE upload_id=$1",[previous.id]):{rows:[]};
+    const latestDate=latest?.uploaded_at?new Date(latest.uploaded_at):null;
+    const previousDate=previous?.uploaded_at?new Date(previous.uploaded_at):null;
+    const dateKey=date=>date?new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Istanbul",year:"numeric",month:"2-digit",day:"2-digit"}).format(date):null;
+    const dateToUtc=key=>key?Date.parse(key+"T00:00:00Z"):NaN;
+    const daysBetween=latestDate&&previousDate?Math.max(0,Math.round((dateToUtc(dateKey(latestDate))-dateToUtc(dateKey(previousDate)))/86400000)):null;
+    res.json({
+      uploads,
+      comparison:{days:daysBetween,latestDate:latest?.uploaded_at||null,previousDate:previous?.uploaded_at||null,hasPrevious:!!previous},
+      entries:rows.map(r=>({contactId:r.contact_id,company:r.company,website:r.website,memberNo:r.nkolay_member_no,amount:Number(r.amount),transactionCount:Number(r.transaction_count),payoutRate:Number(String(r.payout_rate||"").replace(",","."))||0})),
+      previousEntries:previousResult.rows.map(r=>({memberNo:r.member_no,amount:Number(r.amount),transactionCount:Number(r.transaction_count)}))
+    });
   } catch(error) { console.error("GET turnover",error); res.status(500).json({error:"Ciro raporu alınamadı."}); }
 });
 app.post("/api/turnover/match-check", requireAuth, async (req,res) => {
